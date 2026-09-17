@@ -1,0 +1,7 @@
+schema: piip-config/1
+catalog:
+  prefixes:
+    - prefix: "https://w3id.org/piip/"
+      locate: "https://raw.githubusercontent.com/A-S-Consult-GmbH/PIIP/{ref}/spec/{path}.yaml"
+      ref_major: main
+      ref_snapshot: "v{version}"

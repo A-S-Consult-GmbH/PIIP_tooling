@@ -1,0 +1,23 @@
+- Ontology:
+    Name: Core
+    Doc: Fixture core ontology. Not the public spec.
+    Meta:
+        Uri: https://w3id.org/piip/Core/1
+        Organization: Fixture Org
+        OrganizationUri: https://example.org/org
+        Version: 1.0.0
+    BaseTypes:
+        - String:
+            Type: xsd:string
+        - Optional<>:
+        - Link<>:
+    Components:
+        - NameComponent:
+            Doc: Human-readable name.
+            Members:
+                - Member:
+                    Name: name
+                    Type: String
+    Archetypes:
+        - NamedArchetype:
+            Components: [ NameComponent ]

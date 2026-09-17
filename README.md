@@ -1,0 +1,52 @@
+# PIIP tooling
+
+Python tools for PIIP ontology YAML: validation, documentation, code generation.
+
+This repository contains **no ontologies**. The public specification lives in [A-S-Consult-GmbH/PIIP](https://github.com/A-S-Consult-GmbH/PIIP). Usage without a spec checkout is documented in [PIIP_example](https://github.com/A-S-Consult-GmbH/PIIP_example).
+
+License: Apache 2.0.
+
+## Install
+
+```text
+pip install piip
+```
+
+Until PyPI: `pip install git+https://github.com/A-S-Consult-GmbH/PIIP_tooling.git@v0.1.0`
+
+Editable from a sibling clone: `pip install -e ./PIIP_tooling`
+
+## Usage
+
+```text
+pip install piip
+piip validate --config pfad/piip_config.yaml
+piip docs --config pfad/piip_config.yaml
+piip generate --config pfad/piip_config.yaml
+```
+
+Without `--config`, `piip` uses `piip_config.yaml` in the current directory or the nearest parent. Relative paths in that file are resolved against the **config file directory**. Extra validate paths on the command line are relative to the process cwd.
+
+```text
+piip config show
+piip config init
+piip config resolve https://w3id.org/piip/Core/1
+piip lock
+```
+
+`LinkedOntologies` is the composition graph. `piip_config.yaml` names entries, URI locators, and output paths. The package ships a default catalog that maps `https://w3id.org/piip/` to GitHub raw YAML. The w3id IRI itself may stay a human HTML page.
+
+## Layout of a consumer project
+
+```yaml
+schema: piip-config/1
+entry:
+  - example_spec/
+outputs:
+  docs: gen/doc
+  codegen:
+    - adapter: cpp-std
+      out: gen/code/cpp-std
+```
+
+Locator overrides belong in the same `piip_config.yaml` under `catalog`. Omit `catalog` to use the packaged w3id default.

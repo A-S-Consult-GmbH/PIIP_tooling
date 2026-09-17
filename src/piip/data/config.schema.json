@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://w3id.org/piip/schema/config/1",
+  "title": "piip-config/1",
+  "type": "object",
+  "required": ["schema"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "type": "string", "const": "piip-config/1" },
+    "entry": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prefixes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["prefix"],
+            "additionalProperties": false,
+            "properties": {
+              "prefix": { "type": "string", "minLength": 1 },
+              "path": { "type": "string" },
+              "locate": { "type": "string" },
+              "ref_major": { "type": "string" },
+              "ref_snapshot": { "type": "string" }
+            }
+          }
+        },
+        "maps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["uri"],
+            "additionalProperties": false,
+            "properties": {
+              "uri": { "type": "string", "format": "uri" },
+              "path": { "type": "string" },
+              "locate": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "docs": { "type": "string" },
+        "codegen": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["adapter", "out"],
+            "additionalProperties": false,
+            "properties": {
+              "adapter": { "type": "string", "minLength": 1 },
+              "out": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "requires": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    }
+  }
+}

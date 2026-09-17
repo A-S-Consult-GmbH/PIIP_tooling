@@ -1,0 +1,22 @@
+- Ontology:
+    Name: Demo
+    Doc: Closed fixture ontology.
+    Meta:
+        Uri: https://example.org/piip-example/Demo/1
+        Organization: Fixture Org
+        OrganizationUri: https://example.org/org
+        Version: 1.0.0
+    LinkedOntologies:
+        - Core:
+            Uri: https://w3id.org/piip/Core/1
+    Components:
+        - DemoComponent:
+            Doc: Demo payload.
+            Members:
+                - Member:
+                    Name: label
+                    Type: String
+    Archetypes:
+        - DemoArchetype:
+            Includes: [ NamedArchetype ]
+            Components: [ DemoComponent ]

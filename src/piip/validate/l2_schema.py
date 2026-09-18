@@ -21,7 +21,10 @@ def get_ontology_schema() -> dict:
 
 def run_json_schema(files: list[Path], schema: dict) -> int:
     """Validate each file against a JSON Schema. Returns number of files with errors."""
-    validator = jsonschema.Draft202012Validator(schema)
+    validator = jsonschema.Draft202012Validator(
+        schema,
+        format_checker=jsonschema.FormatChecker(),
+    )
     errors = 0
     for f in files:
         with open(f, encoding="utf-8-sig") as fh:

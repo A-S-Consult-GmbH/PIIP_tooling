@@ -1,19 +1,31 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://w3id.org/piip/schema/ontology/1",
-  "title": "PIIP Ontology Schema",
-  "description": "Validates the structural grammar of PIIP ECS ontology YAML files.",
+  "$id": "https://w3id.org/piip/schema/document/1",
+  "title": "PIIP YAML Document Schema",
+  "description": "Validates the structural grammar of PIIP ECS ontology and InstanceSet YAML files.",
 
   "type": "array",
   "minItems": 1,
   "maxItems": 1,
   "items": {
-    "type": "object",
-    "required": ["Ontology"],
-    "additionalProperties": false,
-    "properties": {
-      "Ontology": { "$ref": "#/$defs/Ontology" }
-    }
+    "oneOf": [
+      {
+        "type": "object",
+        "required": ["Ontology"],
+        "additionalProperties": false,
+        "properties": {
+          "Ontology": { "$ref": "#/$defs/Ontology" }
+        }
+      },
+      {
+        "type": "object",
+        "required": ["InstanceSet"],
+        "additionalProperties": false,
+        "properties": {
+          "InstanceSet": { "$ref": "#/$defs/InstanceSet" }
+        }
+      }
+    ]
   },
 
   "$defs": {
@@ -34,6 +46,48 @@
         "Archetypes":        { "$ref": "#/$defs/Archetypes" },
         "InformationNeed":   { "$ref": "#/$defs/InformationNeed" },
         "Systems":           { "$ref": "#/$defs/Systems" }
+      }
+    },
+
+    "InstanceSet": {
+      "type": "object",
+      "required": ["Name", "LinkedOntologies", "Entities"],
+      "additionalProperties": false,
+      "properties": {
+        "Name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "LinkedOntologies": {
+          "$ref": "#/$defs/LinkedOntologies",
+          "minItems": 1
+        },
+        "Entities": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/EntityInstance"
+          }
+        }
+      }
+    },
+
+    "EntityInstance": {
+      "type": "object",
+      "required": ["Id", "Components"],
+      "additionalProperties": false,
+      "properties": {
+        "Id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        },
+        "Components": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object"
+          }
+        }
       }
     },
 

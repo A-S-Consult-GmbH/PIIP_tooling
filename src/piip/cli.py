@@ -17,6 +17,7 @@ from piip.config import (
 )
 from piip.docs.generate import write_docs
 from piip.lock import build_lock_documents, write_lock
+from piip.instances import collect_instance_files, load_instance_sets, run_instance_checks
 from piip.model import (
     DuplicateNameError,
     DuplicateUriError,
@@ -57,9 +58,12 @@ def _load_set(cfg: PiipConfig, extra: list[str] | None, cwd: Path) -> tuple[Onto
 def cmd_validate(args: argparse.Namespace) -> int:
     cfg = _config_from_args(args)
     ont_set, _catalog_obj = _load_set(cfg, getattr(args, "entries", None), Path.cwd())
-    files = ont_set.source_files()
+    entries = _entries(cfg, getattr(args, "entries", None), Path.cwd())
+    instance_sets = load_instance_sets(entries)
+    instance_files = [path for entry in entries for path in collect_instance_files(entry)]
+    files = ont_set.source_files() + instance_files
     if not files:
-        print("No local ontology files to validate.")
+        print("No local ontology or InstanceSet files to validate.")
         return 1
 
     total = 0
@@ -82,10 +86,18 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
     if run_l3:
         print("=== L3: Semantic checks ===")
-        errors = run_semantic_checks(ont_set) + run_profile_checks(ont_set)
+        errors = (
+            run_semantic_checks(ont_set)
+            + run_profile_checks(ont_set)
+            + run_instance_checks(instance_sets, ont_set)
+        )
         for e in errors:
             print(f"  {e}")
-        print(f"  L3 FAILED: {len(errors)} semantic error(s)\n" if errors else "  L3 passed: all ontologies OK\n")
+        print(
+            f"  L3 FAILED: {len(errors)} semantic error(s)\n"
+            if errors
+            else "  L3 passed: all ontology and InstanceSet documents OK\n"
+        )
         total += len(errors)
 
     if total:

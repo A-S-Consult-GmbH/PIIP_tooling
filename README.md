@@ -4,6 +4,10 @@ Python tools for PIIP ontology YAML: validation, documentation, code generation.
 
 This repository contains **no ontologies**. The public specification lives in [A-S-Consult-GmbH/PIIP](https://github.com/A-S-Consult-GmbH/PIIP). Usage without a spec checkout is documented in [PIIP_example](https://github.com/A-S-Consult-GmbH/PIIP_example).
 
+The validator accepts ontology YAML and `InstanceSet` YAML. Ontologies define
+the vocabulary; `InstanceSet` documents store UUID-identified Entities and
+their Component values.
+
 License: Apache 2.0.
 
 ## Install

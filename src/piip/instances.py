@@ -1,0 +1,371 @@
+"""PIIP InstanceSet loading and semantic validation."""
+from __future__ import annotations
+
+import re
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from piip.model import Component, LinkedOntology, OntologySet
+
+_PREFIX_RE = re.compile(r"^(?P<prefix>[^:]+):(?P<name>.+)$")
+_CONTAINER_RE = re.compile(r"^(?P<kind>Optional|Set|List|Link|Data)<(?P<inner>.+)>$")
+
+
+class InstanceLoadError(ValueError):
+    """Raised when an InstanceSet document cannot be loaded."""
+
+
+@dataclass
+class EntityInstance:
+    identifier: str
+    components: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class InstanceSet:
+    name: str
+    filename: str
+    linked_ontologies: list[LinkedOntology] = field(default_factory=list)
+    entities: list[EntityInstance] = field(default_factory=list)
+    source_path: Path | None = None
+
+    @classmethod
+    def from_raw(
+        cls,
+        raw: dict[str, Any],
+        filename: str,
+        source_path: Path | None = None,
+    ) -> InstanceSet:
+        return cls(
+            name=raw.get("Name", ""),
+            filename=filename,
+            linked_ontologies=LinkedOntology.list_from_raw(raw.get("LinkedOntologies")),
+            entities=[
+                EntityInstance(
+                    identifier=str(entity.get("Id", "")),
+                    components=entity.get("Components") or {},
+                )
+                for entity in (raw.get("Entities") or [])
+                if isinstance(entity, dict)
+            ],
+            source_path=source_path,
+        )
+
+    @classmethod
+    def from_yaml(cls, path: Path) -> InstanceSet:
+        text = path.read_text(encoding="utf-8-sig")
+        data = yaml.safe_load(text)
+        if not isinstance(data, list):
+            raise InstanceLoadError(f"No InstanceSet root found in {path.name}")
+        for item in data:
+            if isinstance(item, dict) and "InstanceSet" in item:
+                raw = item["InstanceSet"]
+                if not isinstance(raw, dict):
+                    raise InstanceLoadError(f"InstanceSet body is not a mapping in {path.name}")
+                return cls.from_raw(raw, path.name, source_path=path)
+        raise InstanceLoadError(f"No InstanceSet root found in {path.name}")
+
+
+def _is_instance_file(path: Path) -> bool:
+    data = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+    return isinstance(data, list) and any(
+        isinstance(item, dict) and "InstanceSet" in item for item in data
+    )
+
+
+def collect_instance_files(entry: Path) -> list[Path]:
+    """Collect InstanceSet YAML files without treating them as ontologies."""
+    if not entry.exists():
+        raise InstanceLoadError(f"entry not found: {entry}")
+    candidates = [entry] if entry.is_file() else sorted(entry.rglob("*.yaml"))
+    return [
+        path
+        for path in candidates
+        if not any(marker in path.name for marker in (".glossary.", ".translation."))
+        and _is_instance_file(path)
+    ]
+
+
+def load_instance_sets(entries: list[Path]) -> list[InstanceSet]:
+    result: list[InstanceSet] = []
+    for entry in entries:
+        for path in collect_instance_files(entry):
+            result.append(InstanceSet.from_yaml(path))
+    return result
+
+
+def _linked_sources(instance_set: InstanceSet, ont_set: OntologySet):
+    for link in instance_set.linked_ontologies:
+        target = ont_set.by_name(link.name)
+        if target is not None:
+            yield link, target
+
+
+def _resolve_component(
+    reference: str,
+    instance_set: InstanceSet,
+    ont_set: OntologySet,
+) -> tuple[Component | None, str | None]:
+    if not isinstance(reference, str):
+        return None, "Component name must be a string"
+    match = _PREFIX_RE.match(reference)
+    if match:
+        prefix = match.group("prefix")
+        name = match.group("name")
+        for link, target in _linked_sources(instance_set, ont_set):
+            if link.prefix == prefix:
+                component = next((c for c in target.components if c.name == name), None)
+                if component is None:
+                    return None, f"Component '{name}' not found in '{link.name}'"
+                return component, None
+        return None, f"unknown ontology prefix '{prefix}'"
+
+    matches = [
+        component
+        for _link, target in _linked_sources(instance_set, ont_set)
+        for component in target.components
+        if component.name == reference
+    ]
+    if not matches:
+        return None, f"Component '{reference}' not found in linked ontologies"
+    if len(matches) > 1:
+        return None, f"Component '{reference}' is ambiguous; use an ontology prefix"
+    return matches[0], None
+
+
+def _resolve_type(
+    reference: str,
+    instance_set: InstanceSet,
+    ont_set: OntologySet,
+    category: str | None = None,
+):
+    match = _PREFIX_RE.match(reference)
+    if match:
+        prefix = match.group("prefix")
+        name = match.group("name")
+        for link, target in _linked_sources(instance_set, ont_set):
+            if link.prefix != prefix:
+                continue
+            collections = {
+                "base": target.base_types,
+                "enum": target.enums,
+                "value": target.value_types,
+                "archetype": target.archetypes,
+            }
+            for item in collections.get(category, []) if category else sum(collections.values(), []):
+                if item.name == name:
+                    return item
+            return None
+        return None
+
+    collections_by_category = {
+        "base": lambda source: source.base_types,
+        "enum": lambda source: source.enums,
+        "value": lambda source: source.value_types,
+        "archetype": lambda source: source.archetypes,
+    }
+    sources = [target for _link, target in _linked_sources(instance_set, ont_set)]
+    collections = (
+        [collections_by_category[category](source) for source in sources]
+        if category
+        else [[*source.base_types, *source.enums, *source.value_types, *source.archetypes] for source in sources]
+    )
+    matches = [item for collection in collections for item in collection if item.name == reference]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _is_uuid(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        uuid.UUID(value)
+    except (ValueError, AttributeError):
+        return False
+    return True
+
+
+def _is_optional(type_ref: str) -> bool:
+    return type_ref.startswith("Optional<") and type_ref.endswith(">")
+
+
+def _value_type_members(
+    value_type: Any,
+    instance_set: InstanceSet,
+    ont_set: OntologySet,
+    seen: set[str] | None = None,
+) -> list[Any]:
+    """Return inherited and own members in declaration order."""
+    seen = seen or set()
+    if value_type.name in seen:
+        return []
+    seen.add(value_type.name)
+    members: list[Any] = []
+    if value_type.extends:
+        parent = _resolve_type(value_type.extends, instance_set, ont_set, "value")
+        if parent is not None:
+            members.extend(_value_type_members(parent, instance_set, ont_set, seen))
+    members.extend(value_type.members)
+    return members
+
+
+def _validate_value(
+    value: Any,
+    type_ref: str,
+    instance_set: InstanceSet,
+    ont_set: OntologySet,
+    path: str,
+) -> list[str]:
+    errors: list[str] = []
+    match = _CONTAINER_RE.match(type_ref)
+    if match:
+        kind = match.group("kind")
+        inner = match.group("inner")
+        if kind == "Optional":
+            if value is None:
+                return []
+            return _validate_value(value, inner, instance_set, ont_set, path)
+        if kind in ("Set", "List"):
+            if not isinstance(value, list):
+                return [f"{path}: expected {kind} value"]
+            for index, item in enumerate(value):
+                errors.extend(
+                    _validate_value(item, inner, instance_set, ont_set, f"{path}[{index}]")
+                )
+            return errors
+        if kind == "Link":
+            if not _is_uuid(value):
+                return [f"{path}: expected UUID for Link<{inner}>"]
+            return []
+        if kind == "Data":
+            if not isinstance(value, dict):
+                return [f"{path}: expected mapping for Data<{inner}>"]
+            return []
+
+    if _resolve_type(type_ref, instance_set, ont_set, "archetype") is not None:
+        return [f"{path}: Archetype '{type_ref}' must be wrapped in Link<> or Data<>"]
+
+    enum = _resolve_type(type_ref, instance_set, ont_set, "enum")
+    if enum is not None:
+        if value not in enum.values:
+            return [f"{path}: '{value}' is not a value of Enum '{type_ref}'"]
+        return []
+
+    value_type = _resolve_type(type_ref, instance_set, ont_set, "value")
+    if value_type is not None:
+        if not isinstance(value, dict):
+            return [f"{path}: expected mapping for ValueType '{type_ref}'"]
+        members = {
+            member.name: member
+            for member in _value_type_members(value_type, instance_set, ont_set)
+        }
+        for name in value:
+            if name not in members:
+                errors.append(f"{path}.{name}: unknown member of ValueType '{type_ref}'")
+        for name, member in members.items():
+            if name not in value:
+                if not _is_optional(member.type_ref):
+                    errors.append(f"{path}.{name}: required member is missing")
+            else:
+                errors.extend(
+                    _validate_value(value[name], member.type_ref, instance_set, ont_set, f"{path}.{name}")
+                )
+        return errors
+
+    base_type = _resolve_type(type_ref, instance_set, ont_set, "base")
+    if base_type is None:
+        return [f"{path}: unknown type '{type_ref}'"]
+    mapped = base_type.mapped_type
+    if type_ref in ("UUID", "Entity") or mapped.endswith(":UUID"):
+        if not _is_uuid(value):
+            errors.append(f"{path}: expected UUID")
+    elif mapped.endswith("string") or type_ref in ("String", "VersionId", "Uri", "Json"):
+        if not isinstance(value, str):
+            errors.append(f"{path}: expected string")
+    elif mapped.endswith("boolean") or type_ref == "Boolean":
+        if not isinstance(value, bool):
+            errors.append(f"{path}: expected boolean")
+    elif mapped.endswith("integer") or type_ref in ("Integer", "Index"):
+        if not isinstance(value, int) or isinstance(value, bool):
+            errors.append(f"{path}: expected integer")
+    elif mapped.endswith("double") or type_ref in (
+        "Real",
+        "AngleValue",
+        "LengthValue",
+        "CurvatureValue",
+        "SlopeValue",
+        "SpeedValue",
+    ):
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            errors.append(f"{path}: expected number")
+    return errors
+
+
+def run_instance_checks(instance_sets: list[InstanceSet], ont_set: OntologySet) -> list[str]:
+    """Validate InstanceSet references and Component payloads."""
+    errors: list[str] = []
+    for instance_set in instance_sets:
+        tag = instance_set.filename
+        for link in instance_set.linked_ontologies:
+            target = ont_set.by_name(link.name)
+            if target is None:
+                errors.append(f"{tag}: LinkedOntology '{link.name}' not found")
+            elif link.uri and link.uri != target.meta.uri:
+                errors.append(
+                    f"{tag}: LinkedOntology '{link.name}' references URI '{link.uri}' "
+                    f"but actual URI is '{target.meta.uri}'"
+                )
+
+        identifiers: set[str] = set()
+        for entity in instance_set.entities:
+            if not _is_uuid(entity.identifier):
+                errors.append(f"{tag}: Entity Id '{entity.identifier}' is not a UUID")
+            elif entity.identifier in identifiers:
+                errors.append(f"{tag}: duplicate Entity Id '{entity.identifier}'")
+            identifiers.add(entity.identifier)
+
+            if not isinstance(entity.components, dict):
+                errors.append(
+                    f"{tag}: Entity '{entity.identifier}' Components must be a mapping"
+                )
+                continue
+
+            for reference, payload in entity.components.items():
+                component, component_error = _resolve_component(reference, instance_set, ont_set)
+                if component_error:
+                    errors.append(f"{tag}: Entity '{entity.identifier}' Components: {component_error}")
+                    continue
+                assert component is not None
+                if not isinstance(payload, dict):
+                    errors.append(
+                        f"{tag}: Entity '{entity.identifier}' Component '{reference}' must be a mapping"
+                    )
+                    continue
+                members = {member.name: member for member in component.members}
+                for member_name in payload:
+                    if member_name not in members:
+                        errors.append(
+                            f"{tag}: Entity '{entity.identifier}' Component '{reference}': "
+                            f"unknown member '{member_name}'"
+                        )
+                for member_name, member in members.items():
+                    if member_name not in payload:
+                        if not _is_optional(member.type_ref):
+                            errors.append(
+                                f"{tag}: Entity '{entity.identifier}' Component '{reference}': "
+                                f"required member '{member_name}' is missing"
+                            )
+                    else:
+                        errors.extend(
+                            _validate_value(
+                                payload[member_name],
+                                member.type_ref,
+                                instance_set,
+                                ont_set,
+                                f"{tag}: Entity '{entity.identifier}' Component '{reference}'.{member_name}",
+                            )
+                        )
+    return errors

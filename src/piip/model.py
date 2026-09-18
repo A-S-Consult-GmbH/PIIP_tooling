@@ -345,10 +345,20 @@ def collect_ontology_files(entry: Path) -> list[Path]:
     if not entry.exists():
         raise LoadError(f"entry not found: {entry}")
     if entry.is_file():
+        data = yaml.safe_load(entry.read_text(encoding="utf-8-sig"))
+        if isinstance(data, list) and any(
+            isinstance(item, dict) and "InstanceSet" in item for item in data
+        ):
+            return []
         return [entry]
     files = []
     for path in sorted(entry.rglob("*.yaml")):
         if any(m in path.name for m in _SKIP_MARKERS):
+            continue
+        data = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+        if isinstance(data, list) and any(
+            isinstance(item, dict) and "InstanceSet" in item for item in data
+        ):
             continue
         files.append(path)
     return files

@@ -1,5 +1,5 @@
 ---
-# L1 — yamllint configuration for piip ontology YAML files.
+# L1 — yamllint configuration for PIIP YAML files.
 # Purpose: catch actual YAML syntax errors, not enforce cosmetic style.
 extends: default
 
@@ -15,9 +15,8 @@ rules:
   # Project uses 4-space indent; yamllint's strict mode clashes with
   # the "- Ontology:" list-item pattern — disable cosmetic indent checks.
   indentation: disable
-  # Project style:  [ value1, value2 ]  (spaces inside brackets)
-  brackets:
-    min-spaces-inside: 0
-    max-spaces-inside: -1
+  # Flow collections may be visually spaced or aligned as needed.
+  brackets: disable
+  braces: disable
   truthy:
     check-keys: false

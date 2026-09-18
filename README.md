@@ -16,7 +16,7 @@ License: Apache 2.0.
 pip install piip
 ```
 
-Until PyPI: `pip install git+https://github.com/A-S-Consult-GmbH/PIIP_tooling.git@v0.1.0`
+Until PyPI: `pip install git+https://github.com/A-S-Consult-GmbH/PIIP_tooling.git@v0.1.3`
 
 Editable from a sibling clone: `pip install -e ./PIIP_tooling`
 
@@ -46,6 +46,7 @@ piip lock
 schema: piip-config/1
 entry:
   - example_spec/
+# The entry may contain ontology and InstanceSet YAML files.
 outputs:
   docs: gen/doc
   codegen:

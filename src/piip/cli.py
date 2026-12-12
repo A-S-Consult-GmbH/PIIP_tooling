@@ -68,6 +68,8 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
     total = 0
     level = args.level
+    if level in (1, 2) and (args.assemble or args.information_need is not None):
+        raise ConfigError("--assemble and --information-need require L3 validation")
     run_l1 = level in (0, 1)
     run_l2 = level in (0, 2)
     run_l3 = level in (0, 3)
@@ -89,7 +91,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
         errors = (
             run_semantic_checks(ont_set)
             + run_profile_checks(ont_set)
-            + run_instance_checks(instance_sets, ont_set)
+            + run_instance_checks(instance_sets, ont_set, assemble=args.assemble, information_need=args.information_need)
         )
         for e in errors:
             print(f"  {e}")
@@ -195,6 +197,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_config(p_val)
     p_val.add_argument("entries", nargs="*", help="extra entry files or dirs (relative to cwd)")
     p_val.add_argument("--level", type=int, choices=[1, 2, 3], default=0)
+    p_val.add_argument("--assemble", action="store_true", help="L3: combine all input InstanceSets by UUID")
+    p_val.add_argument("--information-need", metavar="ONTOLOGY", help="L3: check delivery requirements of this ontology")
     p_val.set_defaults(func=cmd_validate)
 
     p_docs = sub.add_parser("docs", help="generate markdown documentation")

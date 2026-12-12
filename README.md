@@ -10,6 +10,21 @@ their Component values.
 
 License: Apache 2.0.
 
+## Registration, assembly and delivery
+
+Ordinary validation checks each InstanceSet independently. To validate a single
+delivery split across files, use `piip validate --assemble`. Components with the
+same entity UUID are combined for declared archetype checks. Repeated payloads
+must agree. Do not assemble unrelated examples.
+
+Use `piip validate --information-need GeoSystems` to additionally check the
+selected ontology's MustHave (all), AnyOf (at least one) and OneOf (exactly one)
+component lists. The target is selected by component presence, including
+transitive requirements, not by an exhaustive declaration. Combine with
+--assemble for a split delivery. Both flags require L3. Member-level domain
+rules, link resolution and completeness of the delivery population remain
+separate checks.
+
 ## Install
 
 ```text

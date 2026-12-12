@@ -212,6 +212,48 @@ def test_declared_archetype_not_fulfilled(tmp_path: Path) -> None:
     assert any("does not fulfil declared Archetype 'demo:DemoArchetype': missing NameComponent" in e for e in errors)
 
 
+def test_composition_across_files_is_explicit(tmp_path: Path) -> None:
+    from copy import deepcopy
+
+    spec = _tree(tmp_path) / "spec"
+    ont = OntologySet.load_from_entries([spec], catalog=None)
+    first, = load_instance_sets([spec])
+    second = deepcopy(first)
+    second.filename = "Names.yaml"
+    entity = first.entities[0]
+    entity.archetypes = ["demo:DemoArchetype"]
+    del entity.components["NameComponent"]
+    del second.entities[0].components["demo:DemoComponent"]
+    assert any("missing NameComponent" in msg for msg in run_instance_checks([first, second], ont))
+    assert not run_instance_checks([first, second], ont, assemble=True)
+    entity.components["NameComponent"] = {"name": "Demo entity"}
+    assert not run_instance_checks([first, second], ont, assemble=True)
+    entity.components["NameComponent"]["name"] = "Different"
+    assert any("conflicting Component" in msg for msg in run_instance_checks([first, second], ont, assemble=True))
+
+
+@pytest.mark.parametrize("rule", ["MustHave", "OneOf", "AnyOf"])
+def test_delivery_is_separate_from_membership(tmp_path: Path, rule: str) -> None:
+    spec = _tree(tmp_path) / "spec"
+    minimal = DEMO_YAML.replace("            Includes: [ NamedArchetype ]", "")
+    write_ontology(spec / "Demo.yaml", minimal + f"""
+    InformationNeed:
+        DemoArchetype:
+            {rule}: [ NameComponent ]
+""")
+    ont = OntologySet.load_from_entries([spec], catalog=None)
+    sets = load_instance_sets([spec])
+    assert not run_instance_checks(sets, ont, information_need="Demo")
+    entity = sets[0].entities[0]
+    del entity.components["NameComponent"]
+    assert not run_instance_checks(sets, ont)
+    assert "InformationNeed" in run_instance_checks(sets, ont, information_need="Demo")[0]
+    entity.archetypes = ["demo:DemoArchetype"]
+    assert not run_instance_checks(sets, ont)
+    assert "InformationNeed" in run_instance_checks(sets, ont, information_need="Demo")[0]
+    assert "No InformationNeed" in run_instance_checks(sets, ont, information_need="Unknown")[0]
+
+
 @pytest.mark.parametrize("archetypes", ["[ 5 ]", "5", "[ {a: 1} ]"])
 def test_malformed_archetypes_are_left_to_the_schema(tmp_path: Path, archetypes: str) -> None:
     root = _tree(tmp_path)

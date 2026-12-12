@@ -206,11 +206,10 @@ def _required_components(archetype: Any, ont_set: OntologySet, seen: set[str] | 
 
 
 def _check_declared_archetypes(
-    entity: EntityInstance, instance_set: InstanceSet, ont_set: OntologySet, tag: str
+    entity: EntityInstance, instance_set: InstanceSet, ont_set: OntologySet, tag: str, present: set[str]
 ) -> list[str]:
     """Declared Archetypes must exist and be fulfilled. The list is not exhaustive (Open World)."""
     errors: list[str] = []
-    present = {_bare(reference) for reference in entity.components}
     for reference in entity.archetypes:
         archetype = _resolve_type(reference, instance_set, ont_set, "archetype")
         if archetype is None:
@@ -380,9 +379,16 @@ def _validate_value(
     return errors
 
 
-def run_instance_checks(instance_sets: list[InstanceSet], ont_set: OntologySet) -> list[str]:
-    """Validate InstanceSet references and Component payloads."""
+def run_instance_checks(
+    instance_sets: list[InstanceSet], ont_set: OntologySet, *,
+    assemble: bool = False, information_need: str | None = None,
+) -> list[str]:
+    """Validate independent examples by default. Assembly and delivery checks are explicit."""
     errors: list[str] = []
+    # L3 enforces global type-name uniqueness. Resolve aliases in the originating file
+    # before combining payloads; a prefix in one file need not exist in another.
+    groups: dict[tuple[int, str], dict[str, Any]] = {}
+    fragments = []
     for instance_set in instance_sets:
         tag = instance_set.filename
         for link in instance_set.linked_ontologies:
@@ -397,11 +403,12 @@ def run_instance_checks(instance_sets: list[InstanceSet], ont_set: OntologySet) 
 
         identifiers: set[str] = set()
         for entity in instance_set.entities:
+            ident = str(entity.identifier).lower()
             if not _is_uuid(entity.identifier):
                 errors.append(f"{tag}: Entity Id '{entity.identifier}' is not a UUID")
-            elif entity.identifier in identifiers:
+            elif ident in identifiers:
                 errors.append(f"{tag}: duplicate Entity Id '{entity.identifier}'")
-            identifiers.add(entity.identifier)
+            identifiers.add(ident)
 
             if not isinstance(entity.components, dict):
                 errors.append(
@@ -409,7 +416,9 @@ def run_instance_checks(instance_sets: list[InstanceSet], ont_set: OntologySet) 
                 )
                 continue
 
-            errors.extend(_check_declared_archetypes(entity, instance_set, ont_set, tag))
+            key = (0 if assemble else id(instance_set), ident)
+            payloads = groups.setdefault(key, {})
+            fragments.append((entity, instance_set, key))
 
             for reference, payload in entity.components.items():
                 component, component_error = _resolve_component(reference, instance_set, ont_set)
@@ -417,6 +426,9 @@ def run_instance_checks(instance_sets: list[InstanceSet], ont_set: OntologySet) 
                     errors.append(f"{tag}: Entity '{entity.identifier}' Components: {component_error}")
                     continue
                 assert component is not None
+                if component.name in payloads and payloads[component.name] != payload:
+                    errors.append(f"{tag}: Entity '{entity.identifier}' conflicting Component '{component.name}'")
+                payloads[component.name] = payload
                 if not isinstance(payload, dict):
                     errors.append(
                         f"{tag}: Entity '{entity.identifier}' Component '{reference}' must be a mapping"
@@ -446,4 +458,30 @@ def run_instance_checks(instance_sets: list[InstanceSet], ont_set: OntologySet) 
                                 f"{tag}: Entity '{entity.identifier}' Component '{reference}'.{member_name}",
                             )
                         )
+    for entity, source, key in fragments:
+        errors.extend(_check_declared_archetypes(entity, source, ont_set, source.filename, set(groups[key])))
+
+    if information_need is not None:
+        profile = ont_set.by_name(information_need)
+        if not profile or not profile.information_needs:
+            return errors + [f"No InformationNeed defined by ontology '{information_need}'"]
+        archetypes = {a.name: a for ont in ont_set.ontologies for a in ont.archetypes}
+        for need in profile.information_needs:
+            archetype = archetypes.get(_bare(need.archetype_ref))
+            if archetype is None:
+                errors.append(f"Unknown InformationNeed target '{need.archetype_ref}'")
+                continue
+            required = _required_components(archetype, ont_set)
+            for (_, ident), components in groups.items():
+                # Match by composition, even without an explicit declaration.
+                if not required.issubset(components):
+                    continue
+                label = f"{profile.name} InformationNeed '{archetype.name}', Entity '{ident}'"
+                missing = {_bare(c) for c in need.must_have} - components.keys()
+                if missing:
+                    errors.append(f"{label}: missing {', '.join(sorted(missing))}")
+                if need.any_of and not any(_bare(c) in components for c in need.any_of):
+                    errors.append(f"{label}: expected at least one of {need.any_of}")
+                if need.one_of and sum(_bare(c) in components for c in need.one_of) != 1:
+                    errors.append(f"{label}: expected exactly one of {need.one_of}")
     return errors

@@ -398,8 +398,12 @@ def run_semantic_checks(ont_set: OntologySet) -> list[str]:
                         f"{tag}: Archetype '{arch.name}' Components: {err}"
                     )
 
-        # --- ValueType.Extends → must be known ValueType ---
+        # --- ValueType.Extends → must be known ValueType; "Type" is reserved for typed values ---
         for vt in ont.value_types:
+            if any(m.name == "Type" for m in vt.members):
+                errors.append(
+                    f"{tag}: ValueType '{vt.name}': member name 'Type' is reserved for typed values in InstanceSets"
+                )
             if vt.extends:
                 err = _resolve_prefixed_ref(vt.extends, ont, ont_set, vis_value_types, "value_type")
                 if err:

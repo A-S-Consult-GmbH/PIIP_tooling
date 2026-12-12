@@ -235,3 +235,31 @@ def test_core_member_refs_must_exist_in_loaded_core(tmp_path: Path) -> None:
 
     assert any("Member 'invalid'" in error and "DoesNotExist" in error for error in errors)
     assert not any("Member 'valid'" in error for error in errors)
+
+
+def test_value_type_member_named_type_is_reserved(tmp_path: Path) -> None:
+    write_ontology(tmp_path / "spec" / "Core.yaml", CORE_YAML)
+    write_ontology(
+        tmp_path / "spec" / "Reserved.yaml",
+        """
+- Ontology:
+    Name: Reserved
+    Doc: Fixture with a reserved member name.
+    Meta:
+        Uri: https://example.org/piip-example/Reserved/1
+        Organization: Fixture Org
+        OrganizationUri: https://example.org/org
+        Version: 1.0.0
+    LinkedOntologies:
+        - Core:
+            Uri: https://w3id.org/piip/Core/1
+    ValueTypes:
+        - Tagged:
+            Members:
+                - Member:
+                    Name: Type
+                    Type: String
+""",
+    )
+    errors = run_semantic_checks(OntologySet.load_from_entries([tmp_path / "spec"], catalog=None))
+    assert any("member name 'Type' is reserved" in error for error in errors)

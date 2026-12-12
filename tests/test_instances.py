@@ -78,3 +78,100 @@ entry:
     with pytest.raises(SystemExit) as exc:
         main(["validate", "--config", str(config)])
     assert exc.value.code == 0
+
+
+SHAPE_YAML = """
+- Ontology:
+    Name: Shape
+    Doc: Fixture for typed values of ValueTypes with Extends.
+    Meta:
+        Uri: https://example.org/piip-example/Shape/1
+        Organization: Fixture Org
+        OrganizationUri: https://example.org/org
+        Version: 1.0.0
+    LinkedOntologies:
+        - Core:
+            Uri: https://w3id.org/piip/Core/1
+    ValueTypes:
+        - Segment:
+            Members:
+                - Member:
+                    Name: label
+                    Type: String
+        - Line:
+            Extends: Segment
+            Members:
+                - Member:
+                    Name: kind
+                    Type: String
+        - DashedLine:
+            Extends: Line
+            Members:
+                - Member:
+                    Name: pattern
+                    Type: String
+        - Note:
+            Members:
+                - Member:
+                    Name: text
+                    Type: String
+    Components:
+        - ShapeComponent:
+            Members:
+                - Member:
+                    Name: segment
+                    Type: Segment
+"""
+
+SHAPE_INSTANCE_YAML = """
+- InstanceSet:
+    Name: ShapeInstances
+    LinkedOntologies:
+        - Core:
+            Uri: https://w3id.org/piip/Core/1
+        - Shape:
+            Uri: https://example.org/piip-example/Shape/1
+            Prefix: shape
+    Entities:
+        - Id: 22222222-2222-4222-8222-222222222222
+          Components:
+            shape:ShapeComponent:
+                segment: SEGMENT
+"""
+
+
+def _shape_errors(tmp_path: Path, segment: str) -> list[str]:
+    write_ontology(tmp_path / "spec" / "Core.yaml", CORE_YAML)
+    write_ontology(tmp_path / "spec" / "Shape.yaml", SHAPE_YAML)
+    write_ontology(tmp_path / "spec" / "ShapeInstances.yaml", SHAPE_INSTANCE_YAML.replace("SEGMENT", segment))
+    ont_set = OntologySet.load_from_entries([tmp_path / "spec"], catalog=None)
+    return run_instance_checks(load_instance_sets([tmp_path / "spec"]), ont_set)
+
+
+@pytest.mark.parametrize(
+    "segment",
+    [
+        "{label: a}",
+        "{Type: Segment, label: a}",
+        "{Type: Line, label: a, kind: straight}",
+        "{Type: shape:Line, label: a, kind: straight}",
+        "{Type: DashedLine, label: a, kind: straight, pattern: '- -'}",
+    ],
+)
+def test_typed_value_of_declared_type_or_subtype_is_accepted(tmp_path: Path, segment: str) -> None:
+    assert _shape_errors(tmp_path, segment) == []
+
+
+@pytest.mark.parametrize(
+    ("segment", "message"),
+    [
+        ("{label: a, kind: straight}", "unknown member of ValueType 'Segment'"),
+        ("{Type: Note, text: x}", "ValueType 'Note' does not extend 'Segment'"),
+        ("{Type: Circle, label: a}", "unknown ValueType 'Circle'"),
+        ("{Type: Line, pattern: '- -'}", "unknown member of ValueType 'Line'"),
+        ("{Type: Line, kind: straight}", "label: required member is missing"),
+    ],
+)
+def test_typed_value_errors(tmp_path: Path, segment: str, message: str) -> None:
+    errors = _shape_errors(tmp_path, segment)
+    assert any(message in error for error in errors), errors

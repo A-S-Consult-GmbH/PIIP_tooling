@@ -212,6 +212,23 @@ def _value_type_members(
     return members
 
 
+TYPE_KEY = "Type"
+
+
+def _extends(value_type: Any, base: Any, instance_set: InstanceSet, ont_set: OntologySet) -> bool:
+    """True if value_type is base or inherits from it via Extends (transitively)."""
+    seen: set[int] = set()
+    current = value_type
+    while current is not None and id(current) not in seen:
+        if current is base:
+            return True
+        seen.add(id(current))
+        current = (
+            _resolve_type(current.extends, instance_set, ont_set, "value") if current.extends else None
+        )
+    return False
+
+
 def _validate_value(
     value: Any,
     type_ref: str,
@@ -258,12 +275,24 @@ def _validate_value(
     if value_type is not None:
         if not isinstance(value, dict):
             return [f"{path}: expected mapping for ValueType '{type_ref}'"]
+        if TYPE_KEY in value:
+            concrete_ref = value[TYPE_KEY]
+            concrete = (
+                _resolve_type(concrete_ref, instance_set, ont_set, "value")
+                if isinstance(concrete_ref, str)
+                else None
+            )
+            if concrete is None:
+                return [f"{path}.{TYPE_KEY}: unknown ValueType '{concrete_ref}'"]
+            if not _extends(concrete, value_type, instance_set, ont_set):
+                return [f"{path}.{TYPE_KEY}: ValueType '{concrete_ref}' does not extend '{type_ref}'"]
+            value_type, type_ref = concrete, concrete_ref
         members = {
             member.name: member
             for member in _value_type_members(value_type, instance_set, ont_set)
         }
         for name in value:
-            if name not in members:
+            if name != TYPE_KEY and name not in members:
                 errors.append(f"{path}.{name}: unknown member of ValueType '{type_ref}'")
         for name, member in members.items():
             if name not in value:

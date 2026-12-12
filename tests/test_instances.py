@@ -175,3 +175,53 @@ def test_typed_value_of_declared_type_or_subtype_is_accepted(tmp_path: Path, seg
 def test_typed_value_errors(tmp_path: Path, segment: str, message: str) -> None:
     errors = _shape_errors(tmp_path, segment)
     assert any(message in error for error in errors), errors
+
+
+def _errors_with(tmp_path: Path, archetypes: str) -> list[str]:
+    root = _tree(tmp_path)
+    path = root / "spec" / "DemoInstances.yaml"
+    path.write_text(
+        INSTANCE_YAML.replace(
+            "        - Id: 11111111-1111-4111-8111-111111111111\n",
+            "        - Id: 11111111-1111-4111-8111-111111111111\n          Archetypes: " + archetypes + "\n",
+        ),
+        encoding="utf-8",
+    )
+    assert run_json_schema([path], get_ontology_schema()) == 0
+    ont_set = OntologySet.load_from_entries([root / "spec"], catalog=None)
+    return run_instance_checks(load_instance_sets([root / "spec"]), ont_set)
+
+
+def test_declared_archetype_fulfilled(tmp_path: Path) -> None:
+    assert _errors_with(tmp_path, "[ demo:DemoArchetype, NamedArchetype ]") == []
+
+
+def test_declared_archetype_unknown(tmp_path: Path) -> None:
+    errors = _errors_with(tmp_path, "[ demo:NoSuchArchetype ]")
+    assert any("unknown Archetype 'demo:NoSuchArchetype'" in e for e in errors)
+
+
+def test_declared_archetype_not_fulfilled(tmp_path: Path) -> None:
+    root_errors = _errors_with(tmp_path, "[ demo:DemoArchetype ]")
+    assert root_errors == []
+    path = tmp_path / "spec" / "DemoInstances.yaml"
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        "            NameComponent:\n                name: Demo entity\n", ""), encoding="utf-8")
+    ont_set = OntologySet.load_from_entries([tmp_path / "spec"], catalog=None)
+    errors = run_instance_checks(load_instance_sets([tmp_path / "spec"]), ont_set)
+    assert any("does not fulfil declared Archetype 'demo:DemoArchetype': missing NameComponent" in e for e in errors)
+
+
+@pytest.mark.parametrize("archetypes", ["[ 5 ]", "5", "[ {a: 1} ]"])
+def test_malformed_archetypes_are_left_to_the_schema(tmp_path: Path, archetypes: str) -> None:
+    root = _tree(tmp_path)
+    path = root / "spec" / "DemoInstances.yaml"
+    text = INSTANCE_YAML.replace(
+        "        - Id: 11111111-1111-4111-8111-111111111111\n",
+        "        - Id: 11111111-1111-4111-8111-111111111111\n          Archetypes: " + archetypes + "\n",
+    )
+    assert text != INSTANCE_YAML
+    path.write_text(text, encoding="utf-8")
+    assert run_json_schema([path], get_ontology_schema()) == 1
+    ont_set = OntologySet.load_from_entries([root / "spec"], catalog=None)
+    run_instance_checks(load_instance_sets([root / "spec"]), ont_set)  # reported by L2; L3 does not fail on it

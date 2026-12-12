@@ -19,10 +19,16 @@ class InstanceLoadError(ValueError):
     """Raised when an InstanceSet document cannot be loaded."""
 
 
+def _names(raw: Any) -> list[str]:
+    """A list of names as written; anything else is left to the schema check (L2)."""
+    return [name for name in raw if isinstance(name, str)] if isinstance(raw, list) else []
+
+
 @dataclass
 class EntityInstance:
     identifier: str
     components: dict[str, Any] = field(default_factory=dict)
+    archetypes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -48,6 +54,7 @@ class InstanceSet:
                 EntityInstance(
                     identifier=str(entity.get("Id", "")),
                     components=entity.get("Components") or {},
+                    archetypes=_names(entity.get("Archetypes")),
                 )
                 for entity in (raw.get("Entities") or [])
                 if isinstance(entity, dict)
@@ -176,6 +183,46 @@ def _resolve_type(
     )
     matches = [item for collection in collections for item in collection if item.name == reference]
     return matches[0] if len(matches) == 1 else None
+
+
+def _bare(reference: str) -> str:
+    return reference.split(":", 1)[1] if ":" in reference else reference
+
+
+def _required_components(archetype: Any, ont_set: OntologySet, seen: set[str] | None = None) -> set[str]:
+    """Bare names of all Components an Archetype requires, including those of included Archetypes."""
+    seen = seen if seen is not None else set()
+    if archetype.name in seen:
+        return set()
+    seen.add(archetype.name)
+    required = {_bare(component) for component in archetype.components}
+    for include in archetype.includes:
+        included = next(
+            (a for ont in ont_set.ontologies for a in ont.archetypes if a.name == _bare(include)), None
+        )
+        if included is not None:
+            required |= _required_components(included, ont_set, seen)
+    return required
+
+
+def _check_declared_archetypes(
+    entity: EntityInstance, instance_set: InstanceSet, ont_set: OntologySet, tag: str
+) -> list[str]:
+    """Declared Archetypes must exist and be fulfilled. The list is not exhaustive (Open World)."""
+    errors: list[str] = []
+    present = {_bare(reference) for reference in entity.components}
+    for reference in entity.archetypes:
+        archetype = _resolve_type(reference, instance_set, ont_set, "archetype")
+        if archetype is None:
+            errors.append(f"{tag}: Entity '{entity.identifier}' Archetypes: unknown Archetype '{reference}'")
+            continue
+        missing = sorted(_required_components(archetype, ont_set) - present)
+        if missing:
+            errors.append(
+                f"{tag}: Entity '{entity.identifier}' does not fulfil declared Archetype '{reference}': "
+                f"missing {', '.join(missing)}"
+            )
+    return errors
 
 
 def _is_uuid(value: Any) -> bool:
@@ -361,6 +408,8 @@ def run_instance_checks(instance_sets: list[InstanceSet], ont_set: OntologySet) 
                     f"{tag}: Entity '{entity.identifier}' Components must be a mapping"
                 )
                 continue
+
+            errors.extend(_check_declared_archetypes(entity, instance_set, ont_set, tag))
 
             for reference, payload in entity.components.items():
                 component, component_error = _resolve_component(reference, instance_set, ont_set)

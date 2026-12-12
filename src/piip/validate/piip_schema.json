@@ -81,6 +81,13 @@
           "type": "string",
           "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
         },
+        "Archetypes": {
+          "description": "Optional, verifiable, non-exhaustive: Archetypes the sender declares the Entity to fulfil.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string" }
+        },
         "Components": {
           "type": "object",
           "minProperties": 1,

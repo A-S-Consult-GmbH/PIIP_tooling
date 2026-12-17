@@ -328,8 +328,11 @@ def _validate_value(
                 )
             return errors
         if kind == "Link":
-            if not _is_uuid(value):
-                return [f"{path}: expected UUID for Link<{inner}>"]
+            # Core gives the value of a Link as Type; a Core without it (before 1.2) means a UUID.
+            link = _resolve_type("Link<>", scope, ont_set, "base")
+            mapped = link.mapped_type if link is not None and link.mapped_type else "Core:UUID"
+            if _check_base_value(value, "Link<>", mapped):
+                return [f"{path}: expected {_bare(mapped)} for Link<{inner}>"]
             return []
         if kind == "Data":
             if not isinstance(value, dict):
@@ -394,19 +397,24 @@ def _validate_value(
     base_type = _resolve_type(type_ref, scope, ont_set, "base")
     if base_type is None:
         return [f"{path}: unknown type '{type_ref}'"]
-    mapped = base_type.mapped_type
+    expected = _check_base_value(value, type_ref, base_type.mapped_type)
+    return [f"{path}: expected {expected}"] if expected else []
+
+
+def _check_base_value(value: Any, type_ref: str, mapped: str) -> str | None:
+    """The kind of value expected if value does not fit the BaseType, else None."""
     if type_ref in ("UUID", "Entity") or mapped.endswith(":UUID"):
         if not _is_uuid(value):
-            errors.append(f"{path}: expected UUID")
+            return "UUID"
     elif mapped.endswith("string") or type_ref in ("String", "VersionId", "Uri", "Json"):
         if not isinstance(value, str):
-            errors.append(f"{path}: expected string")
+            return "string"
     elif mapped.endswith("boolean") or type_ref == "Boolean":
         if not isinstance(value, bool):
-            errors.append(f"{path}: expected boolean")
+            return "boolean"
     elif mapped.endswith("integer") or type_ref in ("Integer", "Index"):
         if not isinstance(value, int) or isinstance(value, bool):
-            errors.append(f"{path}: expected integer")
+            return "integer"
     elif mapped.endswith("double") or type_ref in (
         "Real",
         "AngleValue",
@@ -416,8 +424,8 @@ def _validate_value(
         "SpeedValue",
     ):
         if not isinstance(value, (int, float)) or isinstance(value, bool):
-            errors.append(f"{path}: expected number")
-    return errors
+            return "number"
+    return None
 
 
 def run_instance_checks(

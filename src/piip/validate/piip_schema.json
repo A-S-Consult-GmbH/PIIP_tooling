@@ -144,11 +144,22 @@
                 {
                   "type": "object",
                   "properties": {
-                    "Type": { "type": "string" },
-                    "Unit": { "type": "string" },
-                    "Doc":  { "type": "string" }
+                    "Type":    { "type": "string" },
+                    "Unit":    { "type": "string" },
+                    "Doc":     { "type": "string" },
+                    "Members": {
+                      "description": "The record a value of a generic BaseType is, e.g. Handle<>. A single value is given by Type.",
+                      "$ref": "#/$defs/Members",
+                      "minItems": 1
+                    }
                   },
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "not": {
+                    "anyOf": [
+                      { "required": ["Members", "Type"] },
+                      { "required": ["Members", "Unit"] }
+                    ]
+                  }
                 }
               ]
             }

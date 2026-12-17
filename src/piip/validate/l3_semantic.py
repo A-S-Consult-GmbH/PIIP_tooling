@@ -10,6 +10,7 @@ _CONTAINER_RE = re.compile(r"^(Optional|Set|List|Link|Data|Handle)<(.+)>$")
 _CARDINALITY_RE = re.compile(r"^(Optional|Set|List)<(.+)>$")
 _DATA_LINK_RE = re.compile(r"^(Data|Link)<(.+)>$")
 _PREFIX_RE = re.compile(r"^(\w+):(.+)$")
+_CARDINALITY_BASE_TYPES = ("Optional<>", "Set<>", "List<>")
 
 
 # ---------------------------------------------------------------------------
@@ -411,8 +412,23 @@ def run_semantic_checks(ont_set: OntologySet) -> list[str]:
                         f"{tag}: ValueType '{vt.name}' Extends: {err}"
                     )
 
+        # --- BaseTypes: a value is a single value (Type) or a record (Members, generic only) ---
+        for bt in ont.base_types:
+            if bt.members and not bt.generic:
+                errors.append(
+                    f"{tag}: BaseType '{bt.name}': only a generic BaseType has Members; a record type is a ValueType"
+                )
+            if bt.name in _CARDINALITY_BASE_TYPES and (bt.mapped_type or bt.members):
+                errors.append(
+                    f"{tag}: BaseType '{bt.name}' says how many values of T there are and has no value of its own; "
+                    "it takes neither Type nor Members"
+                )
+
         # --- Member type references → must resolve ---
         all_members: list[tuple[str, Any]] = []
+        for bt in ont.base_types:
+            for m in bt.members:
+                all_members.append((f"BaseType '{bt.name}'", m))
         for comp in ont.components:
             for m in comp.members:
                 all_members.append((f"Component '{comp.name}'", m))

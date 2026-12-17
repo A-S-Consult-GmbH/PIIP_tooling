@@ -238,12 +238,24 @@ def generate_ontology_markdown(
     if ont.base_types:
         parts.append("## BaseTypes")
         parts.append("")
+        # A generic BaseType with a value of its own is shown with that value, like a ValueType.
+        described = [bt for bt in ont.base_types if bt.generic and (bt.mapped_type or bt.members)]
         bt_names = [
             f"<a id=\"{_anchor_id(bt.name)}\"></a>`{bt.name}`"
             for bt in ont.base_types
+            if bt not in described
         ]
         parts.append(", ".join(bt_names))
         parts.append("")
+        for bt in described:
+            parts.append(f"<a id=\"{_anchor_id(bt.name)}\"></a>**`{bt.name}`**")
+            if bt.doc:
+                parts.append(f": {md_escape(bt.doc)}")
+            if bt.mapped_type:
+                parts.append(f"  Type: `{bt.mapped_type}`")
+            if bt.members:
+                parts.append(f"  Members: {_link_members_inline(bt.members, ont, ont_lookup, type_index)}")
+            parts.append("")
 
     # --- Enums ---
     if ont.enums:

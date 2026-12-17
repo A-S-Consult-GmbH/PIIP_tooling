@@ -122,7 +122,7 @@ def _check_system(ont: Ontology, system: System, ont_set: OntologySet, ctx: str)
 def run_system_checks(ont_set: OntologySet) -> list[str]:
     errors: list[str] = []
     for ont in ont_set.ontologies:
-        for label, owners in (("Component", ont.components), ("ValueType", ont.value_types)):
+        for label, owners in (("BaseType", ont.base_types), ("Component", ont.components), ("ValueType", ont.value_types)):
             for owner in owners:
                 for name, expr in _member_types(owner.members, ont, ont_set).items():
                     if _holds_system(expr):

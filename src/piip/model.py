@@ -78,13 +78,30 @@ class LinkedOntology:
 
 @dataclass
 class BaseType:
+    """A primitive type, or a generic one (name ends in '<>').
+
+    A value is a single value of mapped_type, or the record of members; a generic
+    BaseType that gives neither, such as Optional<>, has no value of its own.
+    """
+
     name: str
     mapped_type: str = ""
+    doc: str = ""
+    members: list[Member] = field(default_factory=list)
+
+    @property
+    def generic(self) -> bool:
+        return self.name.endswith("<>")
 
     @classmethod
     def from_raw(cls, item: Any) -> BaseType:
         name, body = _extract_item(item)
-        return cls(name=name, mapped_type=body.get("Type", "") if body else "")
+        return cls(
+            name=name,
+            mapped_type=body.get("Type", ""),
+            doc=body.get("Doc", ""),
+            members=Member.list_from_raw(body.get("Members")),
+        )
 
 
 @dataclass

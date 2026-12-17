@@ -34,8 +34,13 @@ separate checks.
 - A constructor is a static Operation (`Static: true`) whose only output is the `Handle` of its own System.
   Only a constructor returns a Handle. Its Handle inputs are not wrapped in a container, and all constructors
   of a System take Handles of the same Systems.
-- `Handle<S>` names a System, and a System is passed as `Handle<S>`. Neither is a Member of a Component or
-  ValueType.
+- `Handle<S>` names a System, and a System is passed as `Handle<S>`. Neither is a Member of a Component,
+  ValueType or BaseType.
+
+A generic BaseType says what its value is: a single value with `Type` (`Link<>: Type: Core:UUID`) or a record
+with `Members` (`Handle<>`). `Members` on a BaseType that is not generic, and `Type` or `Members` on
+`Optional<>`, `Set<>` or `List<>`, are errors. InstanceSets check a `Link<T>` value against the `Type` of
+`Link<>`; a Core without it means a UUID.
 
 An InstanceSet resolves the Member types of Components and ValueTypes in the ontology that declares them, so
 it links only the ontologies whose names it writes. Members of a subtype without `Type` are reported with the

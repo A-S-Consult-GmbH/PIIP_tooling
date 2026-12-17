@@ -165,8 +165,13 @@ def test_typed_value_of_declared_type_or_subtype_is_accepted(tmp_path: Path, seg
 @pytest.mark.parametrize(
     ("segment", "message"),
     [
-        ("{label: a, kind: straight}", "unknown member of ValueType 'Segment'"),
-        ("{Type: Note, text: x}", "ValueType 'Note' does not extend 'Segment'"),
+        (  # members of a subtype without Type: one error that names the subtypes having them
+            "{label: a, kind: straight}",
+            "segment: 'kind' not in ValueType 'shape:Segment'; add Type to name the subtype (shape:Line, shape:DashedLine)",
+        ),
+        ("{label: a, nope: x}", "segment.nope: unknown member of ValueType 'shape:Segment'"),  # no subtype has it
+        ("{Type: Segment, label: a, kind: straight}", "segment.kind: unknown member of ValueType 'Segment'"),
+        ("{Type: Note, text: x}", "ValueType 'Note' does not extend 'shape:Segment'"),
         ("{Type: Circle, label: a}", "unknown ValueType 'Circle'"),
         ("{Type: Line, pattern: '- -'}", "unknown member of ValueType 'Line'"),
         ("{Type: Line, kind: straight}", "label: required member is missing"),
@@ -174,6 +179,116 @@ def test_typed_value_of_declared_type_or_subtype_is_accepted(tmp_path: Path, seg
 )
 def test_typed_value_errors(tmp_path: Path, segment: str, message: str) -> None:
     errors = _shape_errors(tmp_path, segment)
+    assert any(message in error for error in errors), errors
+
+
+def test_a_missing_type_is_reported_once(tmp_path: Path) -> None:
+    errors = _shape_errors(tmp_path, "{label: a, kind: straight, pattern: '- -'}")
+    assert len(errors) == 1 and "'kind', 'pattern' not in ValueType 'shape:Segment'" in errors[0], errors
+    assert errors[0].endswith("(shape:DashedLine)")  # the only subtype with both
+
+
+PLAN_YAML = """
+- Ontology:
+    Name: Plan
+    Doc: Fixture that uses Shape under a prefix of its own.
+    Meta:
+        Uri: https://example.org/piip-example/Plan/1
+        Organization: Fixture Org
+        OrganizationUri: https://example.org/org
+        Version: 1.0.0
+    LinkedOntologies:
+        - Core:
+            Uri: https://w3id.org/piip/Core/1
+        - Shape:
+            Uri: https://example.org/piip-example/Shape/1
+            Prefix: shp
+    ValueTypes:
+        - Outline:
+            Members:
+                - shp:Segment first
+                - List<shp:Segment> rest
+        - Arc:
+            Extends: shp:Segment
+            Members:
+                - shp:Note note
+    Components:
+        - PlanComponent:
+            Members:
+                - Outline outline
+                - Optional<shp:Segment> axis
+"""
+
+PLAN_INSTANCE_YAML = """
+- InstanceSet:
+    Name: PlanInstances
+    LinkedOntologies:
+        - Core:
+            Uri: https://w3id.org/piip/Core/1
+        - Plan:
+            Uri: https://example.org/piip-example/Plan/1
+            Prefix: plan
+LINK
+    Entities:
+        - Id: 33333333-3333-4333-8333-333333333333
+          Components:
+            plan:PlanComponent:
+                outline:
+                    first: {label: a}
+                    rest: REST
+AXIS
+"""
+
+SHAPE_LINK = """        - Shape:
+            Uri: https://example.org/piip-example/Shape/1
+            Prefix: PREFIX
+"""
+
+
+def _plan_errors(tmp_path: Path, rest: str, *, prefix: str | None = None, axis: str = "") -> list[str]:
+    write_ontology(tmp_path / "spec" / "Core.yaml", CORE_YAML)
+    write_ontology(tmp_path / "spec" / "Shape.yaml", SHAPE_YAML)
+    write_ontology(tmp_path / "spec" / "Plan.yaml", PLAN_YAML)
+    text = PLAN_INSTANCE_YAML.replace("LINK\n", SHAPE_LINK.replace("PREFIX", prefix) if prefix else "")
+    text = text.replace("REST", rest).replace("AXIS\n", f"                axis: {axis}\n" if axis else "")
+    path = write_ontology(tmp_path / "spec" / "PlanInstances.yaml", text)
+    assert run_json_schema([path], get_ontology_schema()) == 0
+    ont_set = OntologySet.load_from_entries([tmp_path / "spec"], catalog=None)
+    return run_instance_checks(load_instance_sets([tmp_path / "spec"]), ont_set)
+
+
+@pytest.mark.parametrize(
+    ("rest", "prefix", "axis"),
+    [
+        ("[]", None, ""),  # the InstanceSet does not link Shape: Plan resolves 'shp:Segment' itself
+        ("[ {label: b} ]", "s", ""),  # ... or links it under another prefix
+        ("[ {Type: s:Line, label: b, kind: straight} ]", "s", "{label: c}"),  # Type uses the prefix of the InstanceSet
+        ("[ {Type: plan:Arc, label: b, note: {text: x}} ]", None, ""),  # Extends and a member across ontologies
+    ],
+)
+def test_member_types_resolve_in_the_ontology_that_declares_them(
+    tmp_path: Path, rest: str, prefix: str | None, axis: str
+) -> None:
+    assert _plan_errors(tmp_path, rest, prefix=prefix, axis=axis) == []
+
+
+@pytest.mark.parametrize(
+    ("rest", "prefix", "message"),
+    [
+        # 'shp' is a prefix of Plan; an instance cannot write it
+        ("[ {Type: shp:Line, label: b, kind: straight} ]", "s", "rest[0].Type: unknown ValueType 'shp:Line'"),
+        ("[ {label: b, kind: straight} ]", "s", "rest[0]: 'kind' not in ValueType 's:Segment'; add Type to name the subtype (s:Line, s:DashedLine)"),
+        (  # the subtypes are in Shape, which the InstanceSet does not link
+            "[ {label: b, kind: straight} ]",
+            None,
+            "rest[0]: 'kind' not in ValueType 'Segment' of Shape; add Type to name the subtype (Line, DashedLine); link Shape to write it",
+        ),
+        ("[ {Type: plan:Arc, label: b, note: {txt: x}} ]", None, "rest[0].note.txt: unknown member of ValueType 'Note' of Shape"),
+        ("[ {label: 1} ]", None, "rest[0].label: expected string"),
+    ],
+)
+def test_member_type_errors_across_ontologies(tmp_path: Path, rest: str, prefix: str | None, message: str) -> None:
+    errors = _plan_errors(tmp_path, rest, prefix=prefix)
     assert any(message in error for error in errors), errors
 
 

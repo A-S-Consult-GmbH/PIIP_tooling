@@ -9,7 +9,8 @@ from typing import Any
 
 import yaml
 
-from piip.model import Component, LinkedOntology, OntologySet
+from piip.model import Component, LinkedOntology, Ontology, OntologySet
+from piip.types import TypeError_, resolve_name, value_type_chain
 
 _PREFIX_RE = re.compile(r"^(?P<prefix>[^:]+):(?P<name>.+)$")
 _CONTAINER_RE = re.compile(r"^(?P<kind>Optional|Set|List|Link|Data)<(?P<inner>.+)>$")
@@ -144,12 +145,25 @@ def _resolve_component(
     return matches[0], None
 
 
-def _resolve_type(
+def _resolve(
     reference: str,
-    instance_set: InstanceSet,
+    scope: Any,
     ont_set: OntologySet,
-    category: str | None = None,
-):
+    category: str,
+) -> tuple[Any, Ontology] | None:
+    """Resolve a name in the document that writes it; return the definition and the ontology that defines it.
+
+    scope is the InstanceSet for a name written in an instance, and the defining Ontology for the
+    type of a member: its prefixes are those of that ontology, not of the InstanceSet.
+    """
+    if isinstance(scope, Ontology):
+        try:
+            owner, _bare_name, found, item = resolve_name(reference, scope, ont_set)
+        except TypeError_:
+            return None
+        return (item, owner) if found == category else None
+
+    instance_set = scope
     match = _PREFIX_RE.match(reference)
     if match:
         prefix = match.group("prefix")
@@ -165,7 +179,7 @@ def _resolve_type(
             }
             for item in collections.get(category, []) if category else sum(collections.values(), []):
                 if item.name == name:
-                    return item
+                    return item, target
             return None
         return None
 
@@ -176,13 +190,22 @@ def _resolve_type(
         "archetype": lambda source: source.archetypes,
     }
     sources = [target for _link, target in _linked_sources(instance_set, ont_set)]
-    collections = (
-        [collections_by_category[category](source) for source in sources]
-        if category
-        else [[*source.base_types, *source.enums, *source.value_types, *source.archetypes] for source in sources]
-    )
-    matches = [item for collection in collections for item in collection if item.name == reference]
+    matches = [
+        (item, source)
+        for source in sources
+        for item in (
+            collections_by_category[category](source)
+            if category
+            else [*source.base_types, *source.enums, *source.value_types, *source.archetypes]
+        )
+        if item.name == reference
+    ]
     return matches[0] if len(matches) == 1 else None
+
+
+def _resolve_type(reference: str, scope: Any, ont_set: OntologySet, category: str) -> Any:
+    resolved = _resolve(reference, scope, ont_set, category)
+    return resolved[0] if resolved is not None else None
 
 
 def _bare(reference: str) -> str:
@@ -238,41 +261,44 @@ def _is_optional(type_ref: str) -> bool:
     return type_ref.startswith("Optional<") and type_ref.endswith(">")
 
 
-def _value_type_members(
-    value_type: Any,
-    instance_set: InstanceSet,
-    ont_set: OntologySet,
-    seen: set[str] | None = None,
-) -> list[Any]:
-    """Return inherited and own members in declaration order."""
-    seen = seen or set()
-    if value_type.name in seen:
-        return []
-    seen.add(value_type.name)
-    members: list[Any] = []
-    if value_type.extends:
-        parent = _resolve_type(value_type.extends, instance_set, ont_set, "value")
-        if parent is not None:
-            members.extend(_value_type_members(parent, instance_set, ont_set, seen))
-    members.extend(value_type.members)
-    return members
+def _value_type_members(value_type: Any, owner: Ontology, ont_set: OntologySet) -> list[tuple[Any, Ontology]]:
+    """Inherited and own members in declaration order, each with the ontology that declares it."""
+    chain = value_type_chain(owner, value_type, ont_set)
+    return [(member, declares) for declares, declared in reversed(chain) for member in declared.members]
 
 
 TYPE_KEY = "Type"
 
 
-def _extends(value_type: Any, base: Any, instance_set: InstanceSet, ont_set: OntologySet) -> bool:
+def _extends(value_type: Any, owner: Ontology, base: Any, ont_set: OntologySet) -> bool:
     """True if value_type is base or inherits from it via Extends (transitively)."""
-    seen: set[int] = set()
-    current = value_type
-    while current is not None and id(current) not in seen:
-        if current is base:
-            return True
-        seen.add(id(current))
-        current = (
-            _resolve_type(current.extends, instance_set, ont_set, "value") if current.extends else None
-        )
-    return False
+    return any(declared is base for _ont, declared in value_type_chain(owner, value_type, ont_set))
+
+
+def _subtypes_with(base: Any, names: set[str], ont_set: OntologySet) -> list[tuple[Any, Ontology]]:
+    """Subtypes of base that have all the named members, each with the ontology that defines it."""
+    return [
+        (candidate, ont)
+        for ont in ont_set.ontologies
+        for candidate in ont.value_types
+        if candidate is not base
+        and _extends(candidate, ont, base, ont_set)
+        and names <= {member.name for member, _owner in _value_type_members(candidate, ont, ont_set)}
+    ]
+
+
+def _written_name(item: Any, ont: Ontology, instance_set: InstanceSet) -> str | None:
+    """The name of a definition of ont as the InstanceSet writes it; None if the InstanceSet does not link ont."""
+    for link in instance_set.linked_ontologies:
+        if link.name == ont.name:
+            return f"{link.prefix}:{item.name}" if link.prefix else item.name
+    return None
+
+
+def _shown(item: Any, ont: Ontology, instance_set: InstanceSet) -> str:
+    """A definition named for the author of the InstanceSet."""
+    written = _written_name(item, ont, instance_set)
+    return f"'{written}'" if written else f"'{item.name}' of {ont.name}"
 
 
 def _validate_value(
@@ -281,7 +307,9 @@ def _validate_value(
     instance_set: InstanceSet,
     ont_set: OntologySet,
     path: str,
+    scope: Any,
 ) -> list[str]:
+    """Check a value against type_ref; scope is the document that writes type_ref."""
     errors: list[str] = []
     match = _CONTAINER_RE.match(type_ref)
     if match:
@@ -290,13 +318,13 @@ def _validate_value(
         if kind == "Optional":
             if value is None:
                 return []
-            return _validate_value(value, inner, instance_set, ont_set, path)
+            return _validate_value(value, inner, instance_set, ont_set, path, scope)
         if kind in ("Set", "List"):
             if not isinstance(value, list):
                 return [f"{path}: expected {kind} value"]
             for index, item in enumerate(value):
                 errors.extend(
-                    _validate_value(item, inner, instance_set, ont_set, f"{path}[{index}]")
+                    _validate_value(item, inner, instance_set, ont_set, f"{path}[{index}]", scope)
                 )
             return errors
         if kind == "Link":
@@ -308,49 +336,62 @@ def _validate_value(
                 return [f"{path}: expected mapping for Data<{inner}>"]
             return []
 
-    if _resolve_type(type_ref, instance_set, ont_set, "archetype") is not None:
+    if _resolve_type(type_ref, scope, ont_set, "archetype") is not None:
         return [f"{path}: Archetype '{type_ref}' must be wrapped in Link<> or Data<>"]
 
-    enum = _resolve_type(type_ref, instance_set, ont_set, "enum")
+    enum = _resolve_type(type_ref, scope, ont_set, "enum")
     if enum is not None:
         if value not in enum.values:
             return [f"{path}: '{value}' is not a value of Enum '{type_ref}'"]
         return []
 
-    value_type = _resolve_type(type_ref, instance_set, ont_set, "value")
-    if value_type is not None:
+    declared = _resolve(type_ref, scope, ont_set, "value")
+    if declared is not None:
+        value_type, owner = declared
+        shown = _shown(value_type, owner, instance_set)
         if not isinstance(value, dict):
-            return [f"{path}: expected mapping for ValueType '{type_ref}'"]
+            return [f"{path}: expected mapping for ValueType {shown}"]
         if TYPE_KEY in value:
+            # Type is written in the instance: its prefix is one of the InstanceSet.
             concrete_ref = value[TYPE_KEY]
             concrete = (
-                _resolve_type(concrete_ref, instance_set, ont_set, "value")
+                _resolve(concrete_ref, instance_set, ont_set, "value")
                 if isinstance(concrete_ref, str)
                 else None
             )
             if concrete is None:
                 return [f"{path}.{TYPE_KEY}: unknown ValueType '{concrete_ref}'"]
-            if not _extends(concrete, value_type, instance_set, ont_set):
-                return [f"{path}.{TYPE_KEY}: ValueType '{concrete_ref}' does not extend '{type_ref}'"]
-            value_type, type_ref = concrete, concrete_ref
+            if not _extends(concrete[0], concrete[1], value_type, ont_set):
+                return [f"{path}.{TYPE_KEY}: ValueType '{concrete_ref}' does not extend {shown}"]
+            (value_type, owner), shown = concrete, f"'{concrete_ref}'"
         members = {
-            member.name: member
-            for member in _value_type_members(value_type, instance_set, ont_set)
+            member.name: (member, declares)
+            for member, declares in _value_type_members(value_type, owner, ont_set)
         }
-        for name in value:
-            if name != TYPE_KEY and name not in members:
-                errors.append(f"{path}.{name}: unknown member of ValueType '{type_ref}'")
-        for name, member in members.items():
+        unknown = [name for name in value if name != TYPE_KEY and name not in members]
+        subtypes = _subtypes_with(value_type, set(value) - {TYPE_KEY}, ont_set) if unknown and TYPE_KEY not in value else []
+        if subtypes:
+            names = ", ".join(f"'{name}'" for name in unknown)
+            written = [_written_name(item, ont, instance_set) for item, ont in subtypes]
+            hint = ", ".join(name or item.name for (item, _ont), name in zip(subtypes, written))
+            unlinked = sorted({ont.name for (_item, ont), name in zip(subtypes, written) if name is None})
+            errors.append(
+                f"{path}: {names} not in ValueType {shown}; add {TYPE_KEY} to name the subtype ({hint})"
+                + (f"; link {', '.join(unlinked)} to write it" if unlinked else "")
+            )
+        else:
+            errors.extend(f"{path}.{name}: unknown member of ValueType {shown}" for name in unknown)
+        for name, (member, declares) in members.items():
             if name not in value:
                 if not _is_optional(member.type_ref):
                     errors.append(f"{path}.{name}: required member is missing")
             else:
                 errors.extend(
-                    _validate_value(value[name], member.type_ref, instance_set, ont_set, f"{path}.{name}")
+                    _validate_value(value[name], member.type_ref, instance_set, ont_set, f"{path}.{name}", declares)
                 )
         return errors
 
-    base_type = _resolve_type(type_ref, instance_set, ont_set, "base")
+    base_type = _resolve_type(type_ref, scope, ont_set, "base")
     if base_type is None:
         return [f"{path}: unknown type '{type_ref}'"]
     mapped = base_type.mapped_type
@@ -389,6 +430,8 @@ def run_instance_checks(
     # before combining payloads; a prefix in one file need not exist in another.
     groups: dict[tuple[int, str], dict[str, Any]] = {}
     fragments = []
+    # A member type is written in the ontology of its Component: that document gives the prefixes.
+    declared_in = {id(component): ont for ont in ont_set.ontologies for component in ont.components}
     for instance_set in instance_sets:
         tag = instance_set.filename
         for link in instance_set.linked_ontologies:
@@ -456,6 +499,7 @@ def run_instance_checks(
                                 instance_set,
                                 ont_set,
                                 f"{tag}: Entity '{entity.identifier}' Component '{reference}'.{member_name}",
+                                declared_in[id(component)],
                             )
                         )
     for entity, source, key in fragments:

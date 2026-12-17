@@ -19,6 +19,21 @@ def get_ontology_schema() -> dict:
             _ontology_schema = json.load(f)
     return _ontology_schema # type: ignore
 
+def _causes(error: jsonschema.ValidationError) -> list[jsonschema.ValidationError]:
+    """The errors of the alternative the author meant.
+
+    A document is one of several root types and a value one of several forms. The alternative whose
+    errors reach deepest into the document is the one the author meant; all its errors are reported.
+    """
+    if not error.context:
+        return [error]
+    alternatives: dict[object, list[jsonschema.ValidationError]] = {}
+    for sub in error.context:
+        alternatives.setdefault(sub.relative_schema_path[0], []).append(sub)
+    meant = max(alternatives.values(), key=lambda subs: max(len(sub.absolute_path) for sub in subs))
+    return [cause for sub in meant for cause in _causes(sub)]
+
+
 def run_json_schema(files: list[Path], schema: dict) -> int:
     """Validate each file against a JSON Schema. Returns number of files with errors."""
     validator = jsonschema.Draft202012Validator(
@@ -31,9 +46,14 @@ def run_json_schema(files: list[Path], schema: dict) -> int:
             data = yaml.safe_load(fh)
         file_errors = list(validator.iter_errors(data))
         if file_errors:
+            printed: set[str] = set()
             for err in file_errors:
-                path = ".".join(str(p) for p in err.absolute_path) or "(root)"
-                print(f"  {f.name}::{path}: {err.message}")
+                for cause in _causes(err):
+                    path = ".".join(str(p) for p in cause.absolute_path) or "(root)"
+                    line = f"  {f.name}::{path}: {cause.message}"
+                    if line not in printed:
+                        printed.add(line)
+                        print(line)
             errors += 1
         else:
             print(f"  ok: {f.name}")

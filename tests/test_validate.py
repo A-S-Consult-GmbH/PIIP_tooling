@@ -177,11 +177,11 @@ def test_prefixed_structural_refs_are_category_aware_and_operation_prefixes(
         - ConsumerSystem:
             Operations:
                 - Process:
-                    Input:
+                    In:
                         - Member:
                             Name: input
                             Type: OtherComponent
-                    Output:
+                    Out:
                         - Member:
                             Name: output
                             Type: other:OtherComponent

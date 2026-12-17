@@ -332,6 +332,9 @@ def generate_ontology_markdown(
                 if op.doc:
                     parts.append(md_escape(op.doc))
                     parts.append("")
+                if op.static:
+                    parts.append("**Static:** called without an instance.")
+                    parts.append("")
                 if op.inputs:
                     parts.append("**Input:**")
                     parts.append("")
@@ -352,6 +355,10 @@ def generate_ontology_markdown(
                     for m in op.outputs:
                         linked = _link_ref(m.type_ref, ont, ont_lookup, type_index)
                         parts.append(f"| {linked} | `{m.name}` |")
+                    parts.append("")
+                if op.errors:
+                    listed = ", ".join(_link_ref(e, ont, ont_lookup, type_index) for e in op.errors)
+                    parts.append(f"**Errors:** {listed}")
                     parts.append("")
 
     return "\n".join(parts)

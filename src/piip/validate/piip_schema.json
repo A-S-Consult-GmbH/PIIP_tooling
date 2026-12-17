@@ -318,23 +318,45 @@
     "OperationBody": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["Doc", "Input", "Output"],
+      "required": ["Doc", "In", "Out"],
       "properties": {
         "Doc":    { "type": "string" },
-        "Input":  {
-          "oneOf": [
-            { "type": "array", "maxItems": 0 },
-            { "$ref": "#/$defs/Members", "minItems": 1 }
-          ]
-        },
-        "Output": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^\\S+\\s+\\S+$"
-          },
-          "minItems": 1
+        "In":     { "$ref": "#/$defs/OperationIn" },
+        "Out":    { "$ref": "#/$defs/OperationOut" },
+        "Errors": { "$ref": "#/$defs/Errors" },
+        "Static": {
+          "description": "true: the Operation is called without an instance.",
+          "type": "boolean"
         }
+      }
+    },
+
+    "OperationIn": {
+      "description": "Inputs of an Operation; [] for none.",
+      "oneOf": [
+        { "type": "array", "maxItems": 0 },
+        { "$ref": "#/$defs/Members", "minItems": 1 }
+      ]
+    },
+
+    "OperationOut": {
+      "description": "Outputs of an Operation, each in the short form 'Type name'.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^\\S+\\s+\\S+$"
+      },
+      "minItems": 1
+    },
+
+    "Errors": {
+      "description": "Errors the Operation can raise: references to ValueTypes that extend Error.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^([A-Za-z][A-Za-z0-9]*:)?[A-Z][A-Za-z0-9]*$"
       }
     },
 

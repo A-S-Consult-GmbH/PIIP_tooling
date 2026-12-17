@@ -210,6 +210,8 @@ class Operation:
     doc: str = ""
     inputs: list[Member] = field(default_factory=list)
     outputs: list[Member] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)  # references to ValueTypes that extend Core.Error
+    static: bool = False  # called without an instance
 
     @classmethod
     def from_raw(cls, item: Any) -> Operation:
@@ -217,8 +219,10 @@ class Operation:
         return cls(
             name=name,
             doc=body.get("Doc", ""),
-            inputs=Member.list_from_raw(body.get("Input")),
-            outputs=Member.list_from_raw(body.get("Output")),
+            inputs=Member.list_from_raw(body.get("In")),
+            outputs=Member.list_from_raw(body.get("Out")),
+            errors=[str(e) for e in (body.get("Errors") or [])],
+            static=body.get("Static") is True,
         )
 
 

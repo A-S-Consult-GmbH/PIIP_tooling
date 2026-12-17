@@ -27,6 +27,7 @@ from piip.model import (
 from piip.validate.l1_yamllint import check_bom, run_yamllint
 from piip.validate.l2_schema import get_ontology_schema, run_json_schema
 from piip.validate.l3_semantic import run_semantic_checks
+from piip.validate.l3_systems import run_system_checks
 from piip.validate.profile import run_profile_checks
 
 
@@ -90,6 +91,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
         print("=== L3: Semantic checks ===")
         errors = (
             run_semantic_checks(ont_set)
+            + run_system_checks(ont_set)
             + run_profile_checks(ont_set)
             + run_instance_checks(instance_sets, ont_set, assemble=args.assemble, information_need=args.information_need)
         )

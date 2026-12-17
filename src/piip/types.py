@@ -1,12 +1,33 @@
-"""Names written in an ontology, resolved to the ontology that defines them."""
+"""Names and type expressions written in an ontology, resolved to the ontology that defines them."""
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Any
 
 from piip.model import Ontology, OntologySet
 
+_CONTAINER_RE = re.compile(r"^(Optional|Set|List|Link|Data|Handle)<(.+)>$")
 _PREFIX_RE = re.compile(r"^(\w+):(.+)$")
+
+
+@dataclass(frozen=True)
+class TypeExpr:
+    """A type reference as written, with every name resolved to the ontology that defines it.
+
+    kind is a container name or "named". A named type has the category of its definition (base, enum,
+    value, component, archetype, system), or "xsd".
+    """
+
+    kind: str
+    text: str
+    arg: TypeExpr | None = None
+    ontology: str = ""
+    name: str = ""
+    category: str = ""
+
+    def __str__(self) -> str:
+        return self.text
 
 
 class TypeError_(ValueError):
@@ -55,6 +76,18 @@ def resolve_name(ref: str, scope: Ontology, ont_set: OntologySet) -> tuple[Ontol
         if found is not None:
             return ont, bare, found[0], found[1]
     raise TypeError_(f"'{ref}' not found")
+
+
+def parse_type(type_ref: str, scope: Ontology, ont_set: OntologySet) -> TypeExpr:
+    """Parse a member type as written in scope into a resolved TypeExpr."""
+    text = type_ref.strip()
+    cm = _CONTAINER_RE.match(text)
+    if cm:
+        return TypeExpr(kind=cm.group(1), text=text, arg=parse_type(cm.group(2), scope, ont_set))
+    if text.startswith("xsd:"):
+        return TypeExpr(kind="named", text=text, name=text, category="xsd")
+    ont, bare, category, _ = resolve_name(text, scope, ont_set)
+    return TypeExpr(kind="named", text=text, ontology=ont.name, name=bare, category=category)
 
 
 def value_type_chain(ont: Ontology, value_type: Any, ont_set: OntologySet) -> list[tuple[Ontology, Any]]:

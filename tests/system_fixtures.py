@@ -23,6 +23,7 @@ CORE = """
         - List<>:
         - Link<>:
         - Data<>:
+        - Handle<>:
     ValueTypes:
         - Error:
             Members:
@@ -88,6 +89,11 @@ SHOP = """
         - ReviewSystem:
             Doc: Reviews items.
             Operations:
+                - Create:
+                    Doc: Binds the world the items are read from.
+                    Static: true
+                    In: [ "Handle<world:WorldSystem> world" ]
+                    Out: [ "Handle<ReviewSystem> handle" ]
                 - ReviewItem:
                     Doc: Review one item.
                     In:
@@ -107,6 +113,20 @@ VERSION = """                - Version:
                     Static: true
                     In: []
                     Out: [ "String version" ]
+"""
+
+CREATE_INPUT = 'In: [ "Handle<world:WorldSystem> world" ]'
+
+CREATE_OUTPUT = 'Out: [ "Handle<ReviewSystem> handle" ]'
+
+FIRST_OPERATION = """                - ReviewItem:
+"""
+
+STRICT = """                - Strict:
+                    Doc: A second constructor, with a value.
+                    Static: true
+                    In: [ "Handle<world:WorldSystem> world", "Integer limit", "Optional<String> label" ]
+                    Out: [ "Handle<ReviewSystem> handle" ]
 """
 
 

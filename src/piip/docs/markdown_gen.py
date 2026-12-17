@@ -23,7 +23,7 @@ AUTO_GEN_NOTE = (
 
 ONTOLOGIES_DOC_DIR = "ontologies"
 
-_CONTAINER_RE = re.compile(r"^(Optional|Set|List|Link|Data)<(.+)>$")
+_CONTAINER_RE = re.compile(r"^(Optional|Set|List|Link|Data|Handle)<(.+)>$")
 _PREFIX_RE = re.compile(r"^(\w+):(.+)$")
 
 

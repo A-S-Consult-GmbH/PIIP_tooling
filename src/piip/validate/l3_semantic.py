@@ -6,7 +6,7 @@ from typing import Any
 
 from piip.model import Ontology, OntologySet
 
-_CONTAINER_RE = re.compile(r"^(Optional|Set|List|Link|Data)<(.+)>$")
+_CONTAINER_RE = re.compile(r"^(Optional|Set|List|Link|Data|Handle)<(.+)>$")
 _CARDINALITY_RE = re.compile(r"^(Optional|Set|List)<(.+)>$")
 _DATA_LINK_RE = re.compile(r"^(Data|Link)<(.+)>$")
 _PREFIX_RE = re.compile(r"^(\w+):(.+)$")

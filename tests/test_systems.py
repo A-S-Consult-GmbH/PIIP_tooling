@@ -1,10 +1,20 @@
-"""L2/L3 for System contracts: the keys of an Operation and the Errors it lists."""
+"""L2/L3 for System contracts: the keys of an Operation, Errors, constructors and Handles."""
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
-from system_fixtures import SHOP, VERSION, errors_for, load, write_set
+from system_fixtures import (
+    CREATE_INPUT,
+    CREATE_OUTPUT,
+    FIRST_OPERATION,
+    SHOP,
+    STRICT,
+    VERSION,
+    errors_for,
+    load,
+    write_set,
+)
 
 from piip.docs.generate import write_docs
 from piip.validate.l2_schema import get_ontology_schema, run_json_schema
@@ -74,3 +84,76 @@ def test_docs_show_static_operations_and_errors(tmp_path: Path) -> None:
     pages = "\n".join(path.read_text(encoding="utf-8") for path in write_docs(load(spec), tmp_path / "doc"))
     assert "**Static:** called without an instance." in pages
     assert "**Errors:**" in pages and "NotReviewable" in pages and "EntityNotFound" in pages
+
+
+IN_DATA = "a System is passed to an Operation as Handle<> and not stored in data"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        (CREATE_INPUT, 'In: [ "world:WorldSystem world" ]', "System 'world:WorldSystem' must be wrapped in Handle<>"),
+        (CREATE_INPUT, 'In: [ "Handle<Verdict> world" ]', "In 'world': Handle<Verdict> needs a System"),
+        (CREATE_INPUT, 'In: [ "Handle<xsd:string> world" ]', "In 'world': Handle<xsd:string> needs a System"),
+        (
+            CREATE_INPUT,
+            'In: [ "Optional<Handle<world:WorldSystem>> world" ]',
+            "write a plain Handle<world:WorldSystem> here, not Optional<Handle<world:WorldSystem>>",
+        ),
+        (
+            CREATE_OUTPUT,
+            'Out: [ "Handle<ReviewSystem> handle", "Boolean ok" ]',
+            "a constructor returns the Handle of its System and nothing else",
+        ),
+        (
+            FIRST_OPERATION,
+            STRICT.replace('"Handle<world:WorldSystem> world", ', "") + FIRST_OPERATION,
+            "the constructors of a System take the same Handles, but 'Create' takes world:WorldSystem; 'Strict' takes none",
+        ),
+        (
+            "                - Verdict verdict\n",
+            "                - Verdict verdict\n                - Handle<world:WorldSystem> source\n",
+            f"ValueType 'Review', Member 'source': {IN_DATA}",
+        ),
+        (
+            "                - Verdict verdict\n",
+            "                - Verdict verdict\n                - world:WorldSystem source\n",
+            f"ValueType 'Review', Member 'source': {IN_DATA}",
+        ),
+        (
+            "                - Shape shape\n",
+            "                - Shape shape\n                - Handle<world:WorldSystem> source\n",
+            f"Component 'ItemComponent', Member 'source': {IN_DATA}",
+        ),
+        (
+            "                    Static: true\n",
+            "",
+            "Operation 'Create': returns the Handle of its System but is not Static; a constructor is a static Operation",
+        ),
+        ('Out: [ "Boolean alive" ]', 'Out: [ "Handle<world:WorldSystem> session" ]', "Operation 'Ping': only a constructor returns a Handle"),
+        ('Out: [ "Boolean alive" ]', 'Out: [ "List<Handle<world:WorldSystem>> peers" ]', "Operation 'Ping': only a constructor returns a Handle"),
+    ],
+)
+def test_handles_and_constructors(tmp_path: Path, old: str, new: str, message: str) -> None:
+    """A constructor is a static Operation that returns the Handle of its System; a Handle is not data."""
+    assert old in SHOP
+    found = errors_for(tmp_path, shop=SHOP.replace(old, new))
+    assert any(message in e for e in found), found
+
+
+def test_several_constructors_and_static_operations_are_valid(tmp_path: Path) -> None:
+    """The constructors of a System take Handles of the same Systems; the names of the inputs are free."""
+    renamed = STRICT.replace("Handle<world:WorldSystem> world", "Handle<world:WorldSystem> source")
+    assert errors_for(tmp_path, shop=SHOP.replace(FIRST_OPERATION, renamed + VERSION + FIRST_OPERATION)) == []
+
+
+def test_a_handle_is_a_valid_input_of_an_operation(tmp_path: Path) -> None:
+    """A System that changes from call to call is a Handle input of the Operation, also an optional one."""
+    assert PING in SHOP
+    optional = PING.replace("In: []", 'In: [ "Optional<Handle<world:WorldSystem>> peer" ]')
+    assert errors_for(tmp_path, shop=SHOP.replace(PING, optional)) == []
+
+
+def test_docs_link_the_system_of_a_handle(tmp_path: Path) -> None:
+    pages = "\n".join(path.read_text(encoding="utf-8") for path in write_docs(load(write_set(tmp_path)), tmp_path / "doc"))
+    assert "[`Handle<world:WorldSystem>`](_World.md#worldsystem)" in pages

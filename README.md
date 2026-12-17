@@ -25,13 +25,29 @@ transitive requirements, not by an exhaustive declaration. Combine with
 rules, link resolution and completeness of the delivery population remain
 separate checks.
 
+## Systems
+
+`piip validate` checks System contracts:
+
+- Operations declare `In` and `Out`.
+- `Errors` lists ValueTypes that extend `Error`.
+- A constructor is a static Operation (`Static: true`) whose only output is the `Handle` of its own System.
+  Only a constructor returns a Handle. Its Handle inputs are not wrapped in a container, and all constructors
+  of a System take Handles of the same Systems.
+- `Handle<S>` names a System, and a System is passed as `Handle<S>`. Neither is a Member of a Component or
+  ValueType.
+
+An InstanceSet resolves the Member types of Components and ValueTypes in the ontology that declares them, so
+it links only the ontologies whose names it writes. Members of a subtype without `Type` are reported with the
+subtypes that have them.
+
 ## Install
 
 ```text
 pip install piip
 ```
 
-Until PyPI: `pip install git+https://github.com/A-S-Consult-GmbH/PIIP_tooling.git@v0.1.3`
+Until PyPI: `pip install git+https://github.com/A-S-Consult-GmbH/PIIP_tooling.git@v0.2.0`
 
 Editable from a sibling clone: `pip install -e ./PIIP_tooling`
 

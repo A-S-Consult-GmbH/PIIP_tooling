@@ -15,7 +15,9 @@ License: Apache 2.0.
 Ordinary validation checks each InstanceSet independently. To validate a single
 delivery split across files, use `piip validate --assemble`. Components with the
 same entity UUID are combined for declared archetype checks. Repeated payloads
-must agree. Do not assemble unrelated examples.
+must agree as values: a `Type` counts by the ValueType it names, whatever the
+prefix of the file, an omitted `Type` as the declared type, UUIDs without case
+and Sets without order. Do not assemble unrelated examples.
 
 Use `piip validate --information-need GeoSystems` to additionally check the
 selected ontology's MustHave (all), AnyOf (at least one) and OneOf (exactly one)

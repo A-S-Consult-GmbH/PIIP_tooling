@@ -428,6 +428,86 @@ def _check_base_value(value: Any, type_ref: str, mapped: str) -> str | None:
     return None
 
 
+def _canonical_uuid(value: Any) -> Any:
+    return str(uuid.UUID(value)) if _is_uuid(value) else value
+
+
+def _order_key(value: Any) -> str:
+    """A text that is the same for equal values, to compare Sets without their order."""
+    if isinstance(value, dict):
+        return "{" + ",".join(sorted(f"{key!r}:{_order_key(item)}" for key, item in value.items())) + "}"
+    if isinstance(value, list):
+        return "[" + ",".join(_order_key(item) for item in value) + "]"
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return repr(float(value))
+    return repr(value)
+
+
+def _canonical(value: Any, type_ref: str, instance_set: InstanceSet, ont_set: OntologySet, scope: Any) -> Any:
+    """The value of type_ref independent of how a file writes it; scope is the document that writes type_ref.
+
+    A ValueType names its concrete type by IRI, whether Type gives it with any prefix or leaves the declared
+    type implied. UUIDs compare without case, Sets without order. What does not fit its type stays as
+    written: the value checks report it.
+    """
+    match = _CONTAINER_RE.match(type_ref)
+    if match:
+        kind, inner = match.group("kind"), match.group("inner")
+        if kind == "Optional":
+            return None if value is None else _canonical(value, inner, instance_set, ont_set, scope)
+        if kind in ("Set", "List") and isinstance(value, list):
+            items = [_canonical(item, inner, instance_set, ont_set, scope) for item in value]
+            return sorted(items, key=_order_key) if kind == "Set" else items
+        if kind == "Link":
+            return _canonical_uuid(value)
+        return value
+
+    declared = _resolve(type_ref, scope, ont_set, "value")
+    if declared is not None and isinstance(value, dict):
+        value_type, owner = declared
+        if TYPE_KEY in value:
+            # Type is written in the instance: its prefix is one of the InstanceSet.
+            concrete_ref = value[TYPE_KEY]
+            concrete = (
+                _resolve(concrete_ref, instance_set, ont_set, "value") if isinstance(concrete_ref, str) else None
+            )
+            if concrete is None:
+                return value
+            value_type, owner = concrete
+        members = {
+            member.name: (member, declares)
+            for member, declares in _value_type_members(value_type, owner, ont_set)
+        }
+        result: dict[str, Any] = {TYPE_KEY: f"{owner.meta.uri}#{value_type.name}"}
+        for name, item in value.items():
+            if name == TYPE_KEY:
+                continue
+            if name in members:
+                member, declares = members[name]
+                result[name] = _canonical(item, member.type_ref, instance_set, ont_set, declares)
+            else:
+                result[name] = item
+        return result
+
+    base_type = _resolve_type(type_ref, scope, ont_set, "base")
+    if base_type is not None and (type_ref in ("UUID", "Entity") or (base_type.mapped_type or "").endswith(":UUID")):
+        return _canonical_uuid(value)
+    return value
+
+
+def _canonical_payload(
+    payload: Any, component: Component, instance_set: InstanceSet, ont_set: OntologySet, scope: Ontology
+) -> Any:
+    """A Component payload as a value, so that copies written differently in two files compare equal."""
+    if not isinstance(payload, dict):
+        return payload
+    members = {member.name: member for member in component.members}
+    return {
+        name: _canonical(item, members[name].type_ref, instance_set, ont_set, scope) if name in members else item
+        for name, item in payload.items()
+    }
+
+
 def run_instance_checks(
     instance_sets: list[InstanceSet], ont_set: OntologySet, *,
     assemble: bool = False, information_need: str | None = None,
@@ -436,6 +516,7 @@ def run_instance_checks(
     errors: list[str] = []
     # L3 enforces global type-name uniqueness. Resolve aliases in the originating file
     # before combining payloads; a prefix in one file need not exist in another.
+    # Copies of a Component are compared as values (_canonical_payload), not as written.
     groups: dict[tuple[int, str], dict[str, Any]] = {}
     fragments = []
     # A member type is written in the ontology of its Component: that document gives the prefixes.
@@ -477,9 +558,10 @@ def run_instance_checks(
                     errors.append(f"{tag}: Entity '{entity.identifier}' Components: {component_error}")
                     continue
                 assert component is not None
-                if component.name in payloads and payloads[component.name] != payload:
+                value = _canonical_payload(payload, component, instance_set, ont_set, declared_in[id(component)])
+                if component.name in payloads and payloads[component.name] != value:
                     errors.append(f"{tag}: Entity '{entity.identifier}' conflicting Component '{component.name}'")
-                payloads[component.name] = payload
+                payloads[component.name] = value
                 if not isinstance(payload, dict):
                     errors.append(
                         f"{tag}: Entity '{entity.identifier}' Component '{reference}' must be a mapping"

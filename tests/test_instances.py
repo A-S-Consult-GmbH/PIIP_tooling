@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from piip.cli import main
-from piip.instances import load_instance_sets, run_instance_checks
+from piip.instances import InstanceSet, load_instance_sets, run_instance_checks
 from piip.model import OntologySet
 from piip.validate.l2_schema import get_ontology_schema, run_json_schema
 
@@ -345,6 +346,78 @@ def test_composition_across_files_is_explicit(tmp_path: Path) -> None:
     assert not run_instance_checks([first, second], ont, assemble=True)
     entity.components["NameComponent"]["name"] = "Different"
     assert any("conflicting Component" in msg for msg in run_instance_checks([first, second], ont, assemble=True))
+
+
+SURVEY_YAML = """
+- Ontology:
+    Name: Survey
+    Doc: Fixture for copies of one Component in several files of a delivery.
+    Meta:
+        Uri: https://example.org/piip-example/Survey/1
+        Organization: Fixture Org
+        OrganizationUri: https://example.org/org
+        Version: 1.0.0
+    LinkedOntologies:
+        - Core:
+            Uri: https://w3id.org/piip/Core/1
+        - Shape:
+            Uri: https://example.org/piip-example/Shape/1
+            Prefix: shp
+    Components:
+        - SurveyComponent:
+            Members:
+                - Optional<shp:Segment> segment
+                - Optional<Set<String>> tags
+                - Optional<List<String>> steps
+                - Optional<Set<Link<NamedArchetype>>> surveyors
+"""
+
+SURVEYED = "44444444-4444-4444-8444-444444444444"
+SURVEYOR = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+LINE = {"label": "a", "kind": "straight"}
+
+
+def _survey_file(prefix: str, member: str, value: Any) -> InstanceSet:
+    """One file of a delivery: the SurveyComponent of one Entity, with Shape linked under prefix."""
+    return InstanceSet.from_raw(
+        {
+            "Name": f"Survey {prefix}",
+            "LinkedOntologies": [
+                {"Core": {"Uri": "https://w3id.org/piip/Core/1"}},
+                {"Shape": {"Uri": "https://example.org/piip-example/Shape/1", "Prefix": prefix}},
+                {"Survey": {"Uri": "https://example.org/piip-example/Survey/1", "Prefix": "sv"}},
+            ],
+            "Entities": [{"Id": SURVEYED, "Components": {"sv:SurveyComponent": {member: value}}}],
+        },
+        f"{prefix}.yaml",
+    )
+
+
+@pytest.mark.parametrize(
+    ("member", "first", "second", "conflict"),
+    [
+        ("segment", {"Type": "s:Line", **LINE}, {"Type": "t:Line", **LINE}, False),  # the prefix of each file
+        ("segment", {"Type": "s:Line", **LINE}, {"Type": "Line", **LINE}, False),  # with and without prefix
+        ("segment", {"label": "a"}, {"Type": "t:Segment", "label": "a"}, False),  # the declared type, implied
+        ("tags", ["x", "y"], ["y", "x"], False),  # a Set has no order
+        ("surveyors", [SURVEYOR.upper()], [SURVEYOR], False),  # a UUID has no case
+        ("segment", {"Type": "s:Line", **LINE}, {"Type": "t:Line", **LINE, "kind": "curved"}, True),
+        ("segment", {"label": "a"}, {"Type": "t:Line", **LINE}, True),  # another type
+        ("steps", ["x", "y"], ["y", "x"], True),  # a List has an order
+        ("tags", ["x"], ["x", "y"], True),
+    ],
+)
+def test_assembled_copies_compare_as_values(
+    tmp_path: Path, member: str, first: Any, second: Any, conflict: bool
+) -> None:
+    spec = tmp_path / "spec"
+    write_ontology(spec / "Core.yaml", CORE_YAML)
+    write_ontology(spec / "Shape.yaml", SHAPE_YAML)
+    write_ontology(spec / "Survey.yaml", SURVEY_YAML)
+    ont = OntologySet.load_from_entries([spec], catalog=None)
+    files = [_survey_file("s", member, first), _survey_file("t", member, second)]
+    errors = run_instance_checks(files, ont, assemble=True)
+    assert errors == ([f"t.yaml: Entity '{SURVEYED}' conflicting Component 'SurveyComponent'"] if conflict else [])
 
 
 @pytest.mark.parametrize("rule", ["MustHave", "OneOf", "AnyOf"])

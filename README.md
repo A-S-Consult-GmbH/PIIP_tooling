@@ -16,8 +16,9 @@ Ordinary validation checks each InstanceSet independently. To validate a single
 delivery split across files, use `piip validate --assemble`. Components with the
 same entity UUID are combined for declared archetype checks. Repeated payloads
 must agree as values: a `Type` counts by the ValueType it names, whatever the
-prefix of the file, an omitted `Type` as the declared type, UUIDs without case
-and Sets without order. Do not assemble unrelated examples.
+prefix of the file, an omitted `Type` as the declared type, a value by order as
+the one with names, UUIDs without case and Sets without order. Do not assemble
+unrelated examples.
 
 Use `piip validate --information-need GeoSystems` to additionally check the
 selected ontology's MustHave (all), AnyOf (at least one) and OneOf (exactly one)
@@ -47,6 +48,9 @@ with `Members` (`Handle<>`). `Members` on a BaseType that is not generic, and `T
 An InstanceSet resolves the Member types of Components and ValueTypes in the ontology that declares them, so
 it links only the ontologies whose names it writes. Members of a subtype without `Type` are reported with the
 subtypes that have them.
+
+A value of a ValueType can be a list with one entry per Member, inherited ones first ("Values by order" in the PIIP
+syntax). Errors in it name the Member of the entry.
 
 ## Install
 

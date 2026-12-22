@@ -267,6 +267,16 @@ def _value_type_members(value_type: Any, owner: Ontology, ont_set: OntologySet) 
     return [(member, declares) for declares, declared in reversed(chain) for member in declared.members]
 
 
+def _by_name(value: list[Any], members: dict[str, Any]) -> dict[str, Any] | None:
+    """A value written by order as the one with names; None unless it has one entry per Member.
+
+    null leaves a Member out.
+    """
+    if len(value) != len(members):
+        return None
+    return {name: item for name, item in zip(members, value) if item is not None}
+
+
 TYPE_KEY = "Type"
 
 
@@ -352,9 +362,9 @@ def _validate_value(
     if declared is not None:
         value_type, owner = declared
         shown = _shown(value_type, owner, instance_set)
-        if not isinstance(value, dict):
-            return [f"{path}: expected mapping for ValueType {shown}"]
-        if TYPE_KEY in value:
+        if not isinstance(value, (dict, list)):
+            return [f"{path}: expected mapping or list for ValueType {shown}"]
+        if isinstance(value, dict) and TYPE_KEY in value:
             # Type is written in the instance: its prefix is one of the InstanceSet.
             concrete_ref = value[TYPE_KEY]
             concrete = (
@@ -371,6 +381,16 @@ def _validate_value(
             member.name: (member, declares)
             for member, declares in _value_type_members(value_type, owner, ont_set)
         }
+        if isinstance(value, list):
+            named = _by_name(value, members)
+            if named is None:
+                has_subtypes = _subtypes_with(value_type, set(), ont_set)
+                return [
+                    f"{path}: expected one entry per Member of ValueType {shown} "
+                    f"({', '.join(members) or 'none'}), got {len(value)}"
+                    + (f"; a subtype is written with names and {TYPE_KEY}" if has_subtypes else "")
+                ]
+            value = named
         unknown = [name for name in value if name != TYPE_KEY and name not in members]
         subtypes = _subtypes_with(value_type, set(value) - {TYPE_KEY}, ont_set) if unknown and TYPE_KEY not in value else []
         if subtypes:
@@ -447,8 +467,8 @@ def _canonical(value: Any, type_ref: str, instance_set: InstanceSet, ont_set: On
     """The value of type_ref independent of how a file writes it; scope is the document that writes type_ref.
 
     A ValueType names its concrete type by IRI, whether Type gives it with any prefix or leaves the declared
-    type implied. UUIDs compare without case, Sets without order. What does not fit its type stays as
-    written: the value checks report it.
+    type implied, and its Members, also if they are written by order. UUIDs compare without case, Sets
+    without order. What does not fit its type stays as written: the value checks report it.
     """
     match = _CONTAINER_RE.match(type_ref)
     if match:
@@ -463,9 +483,9 @@ def _canonical(value: Any, type_ref: str, instance_set: InstanceSet, ont_set: On
         return value
 
     declared = _resolve(type_ref, scope, ont_set, "value")
-    if declared is not None and isinstance(value, dict):
+    if declared is not None and isinstance(value, (dict, list)):
         value_type, owner = declared
-        if TYPE_KEY in value:
+        if isinstance(value, dict) and TYPE_KEY in value:
             # Type is written in the instance: its prefix is one of the InstanceSet.
             concrete_ref = value[TYPE_KEY]
             concrete = (
@@ -478,6 +498,11 @@ def _canonical(value: Any, type_ref: str, instance_set: InstanceSet, ont_set: On
             member.name: (member, declares)
             for member, declares in _value_type_members(value_type, owner, ont_set)
         }
+        if isinstance(value, list):
+            named = _by_name(value, members)
+            if named is None:
+                return value
+            value = named
         result: dict[str, Any] = {TYPE_KEY: f"{owner.meta.uri}#{value_type.name}"}
         for name, item in value.items():
             if name == TYPE_KEY:

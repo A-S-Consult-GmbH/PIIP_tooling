@@ -293,6 +293,141 @@ def test_member_type_errors_across_ontologies(tmp_path: Path, rest: str, prefix:
     assert any(message in error for error in errors), errors
 
 
+SOUNDING_YAML = """
+- Ontology:
+    Name: Sounding
+    Doc: Fixture for values by order, with an inherited, an optional and a nested Member.
+    Meta:
+        Uri: https://example.org/piip-example/Sounding/1
+        Organization: Fixture Org
+        OrganizationUri: https://example.org/org
+        Version: 1.0.0
+    LinkedOntologies:
+        - Core:
+            Uri: https://w3id.org/piip/Core/1
+        - Shape:
+            Uri: https://example.org/piip-example/Shape/1
+            Prefix: shp
+    BaseTypes:
+        - Real: { Type: xsd:double }
+    ValueTypes:
+        - Step:
+            Members:
+                - Real depth
+        - Reading:
+            Extends: Step
+            Members:
+                - Real resistance
+                - Optional<Real> friction
+                - Optional<shp:Note> note
+    Components:
+        - SoundingComponent:
+            Members:
+                - List<Reading> readings
+"""
+
+SOUNDING_INSTANCE_YAML = """
+- InstanceSet:
+    Name: SoundingInstances
+    LinkedOntologies:
+        - Core:
+            Uri: https://w3id.org/piip/Core/1
+        - Sounding:
+            Uri: https://example.org/piip-example/Sounding/1
+            Prefix: snd
+    Entities:
+        - Id: 55555555-5555-4555-8555-555555555555
+          Components:
+            snd:SoundingComponent: PAYLOAD
+"""
+
+
+def _sounding(tmp_path: Path, *payloads: str, assemble: bool = False) -> tuple[int, list[str]]:
+    """Schema errors and semantic errors of one file per payload."""
+    spec = tmp_path / "spec"
+    write_ontology(spec / "Core.yaml", CORE_YAML)
+    write_ontology(spec / "Shape.yaml", SHAPE_YAML)
+    write_ontology(spec / "Sounding.yaml", SOUNDING_YAML)
+    paths = [
+        write_ontology(spec / f"File{number}.yaml", SOUNDING_INSTANCE_YAML.replace("PAYLOAD", payload))
+        for number, payload in enumerate(payloads, start=1)
+    ]
+    ont = OntologySet.load_from_entries([spec], catalog=None)
+    return run_json_schema(paths, get_ontology_schema()), run_instance_checks(
+        load_instance_sets([spec]), ont, assemble=assemble
+    )
+
+
+@pytest.mark.parametrize(
+    "readings",
+    [
+        "[ [0.9, 12.5, 0.1, null] ]",  # the inherited depth comes first; null leaves out an optional Member
+        "[ [0.9, 12.5, null, [wet]] ]",  # a nested value by order, of a ValueType of Shape
+        "[ [0.9, 12.5, null, {text: wet}], {depth: 1.0, resistance: 12.4, note: [wet]} ]",  # both forms mixed
+    ],
+)
+def test_a_value_by_order_is_accepted(tmp_path: Path, readings: str) -> None:
+    assert _sounding(tmp_path, f"{{ readings: {readings} }}") == (0, [])
+
+
+@pytest.mark.parametrize(
+    ("readings", "message"),
+    [
+        (
+            "[ [0.9, 12.5, 0.1] ]",
+            "readings[0]: expected one entry per Member of ValueType 'snd:Reading' "
+            "(depth, resistance, friction, note), got 3",
+        ),
+        ("[ [0.9, 12.5, 0.1, null, 1.0] ]", "readings[0]: expected one entry per Member"),
+        ("[ [0.9, null, 0.1, null] ]", "readings[0].resistance: required member is missing"),
+        ("[ [0.9, 12.5, wet, null] ]", "readings[0].friction: expected number"),  # the error names the Member
+        ("[ [0.9, 12.5, null, [5]] ]", "readings[0].note.text: expected string"),
+        ("[ 0.9, 12.5 ]", "readings[0]: expected mapping or list for ValueType 'snd:Reading'"),
+        ("[ {0.9, 12.5, 0.1, null} ]", "readings[0].0.9: unknown member of ValueType 'snd:Reading'"),
+    ],
+)
+def test_value_by_order_errors(tmp_path: Path, readings: str, message: str) -> None:
+    _schema, errors = _sounding(tmp_path, f"{{ readings: {readings} }}")
+    assert any(message in error for error in errors), errors
+
+
+@pytest.mark.parametrize(
+    ("segment", "errors"),
+    [
+        ("[ a ]", []),
+        ("[ Type ]", []),  # an entry, not the key that names a subtype
+        (
+            "[ a, straight ]",
+            ["(label), got 2; a subtype is written with names and Type"],
+        ),
+    ],
+)
+def test_a_value_by_order_is_of_the_declared_type(tmp_path: Path, segment: str, errors: list[str]) -> None:
+    found = _shape_errors(tmp_path, segment)
+    assert len(found) == len(errors) and all(text in error for text, error in zip(errors, found)), found
+
+
+def test_a_component_payload_has_names(tmp_path: Path) -> None:
+    schema, errors = _sounding(tmp_path, "[ [ [0.9, 12.5, 0.1, null] ] ]")
+    assert schema == 1
+    assert any("Component 'snd:SoundingComponent' must be a mapping" in error for error in errors), errors
+
+
+@pytest.mark.parametrize(
+    ("reading", "conflict"),
+    [
+        ("[0.9, 12.5, null, [wet]]", False),
+        ("[12.5, 0.9, null, [wet]]", True),  # another order is another value
+        ("[0.9, 12.5, 0.1, [wet]]", True),
+    ],
+)
+def test_a_copy_by_order_is_the_same_value(tmp_path: Path, reading: str, conflict: bool) -> None:
+    named = "{ readings: [ {depth: 0.9, resistance: 12.5, note: {text: wet}} ] }"
+    _schema, errors = _sounding(tmp_path, named, f"{{ readings: [ {reading} ] }}", assemble=True)
+    assert [error for error in errors if "conflicting Component 'SoundingComponent'" in error] == errors
+    assert bool(errors) is conflict
+
+
 def _errors_with(tmp_path: Path, archetypes: str) -> list[str]:
     root = _tree(tmp_path)
     path = root / "spec" / "DemoInstances.yaml"

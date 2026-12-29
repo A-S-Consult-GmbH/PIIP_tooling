@@ -57,6 +57,20 @@ def test_instance_schema_rejects_malformed_uuid(tmp_path: Path) -> None:
     assert run_json_schema([path], get_ontology_schema()) == 1
 
 
+@pytest.mark.parametrize(("line", "errors"), [("", 0), ('    Name: ""\n', 1)])
+def test_the_name_of_an_instance_set_is_optional(tmp_path: Path, line: str, errors: int) -> None:
+    root = _tree(tmp_path)
+    path = write_ontology(
+        root / "spec" / "DemoInstances.yaml", INSTANCE_YAML.replace("    Name: DemoInstanceSet\n", line)
+    )
+    assert run_json_schema([path], get_ontology_schema()) == errors
+
+    ont_set = OntologySet.load_from_entries([root / "spec"], catalog=None)
+    instance_sets = load_instance_sets([root / "spec"])
+    assert len(instance_sets) == 1
+    assert run_instance_checks(instance_sets, ont_set) == []
+
+
 def test_instance_unknown_member_is_rejected(tmp_path: Path) -> None:
     root = _tree(tmp_path)
     path = root / "spec" / "DemoInstances.yaml"

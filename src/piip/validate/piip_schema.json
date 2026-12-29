@@ -51,7 +51,7 @@
 
     "InstanceSet": {
       "type": "object",
-      "required": ["Name", "LinkedOntologies", "Entities"],
+      "required": ["LinkedOntologies", "Entities"],
       "additionalProperties": false,
       "properties": {
         "Name": {

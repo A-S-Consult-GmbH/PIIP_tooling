@@ -1,3 +1,3 @@
 """PIIP tooling: validate, document, and generate from ontology YAML."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

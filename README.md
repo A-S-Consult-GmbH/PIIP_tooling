@@ -61,7 +61,7 @@ syntax). Errors in it name the Member of the entry.
 pip install piip
 ```
 
-Until PyPI: `pip install git+https://github.com/A-S-Consult-GmbH/PIIP_tooling.git@v0.3.0`
+Until PyPI: `pip install git+https://github.com/A-S-Consult-GmbH/PIIP_tooling.git@v0.4.0`
 
 Editable from a sibling clone: `pip install -e ./PIIP_tooling`
 

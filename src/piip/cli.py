@@ -24,6 +24,7 @@ from piip.model import (
     LoadError,
     OntologySet,
 )
+from piip.translation import check_translation
 from piip.validate.l1_yamllint import check_bom, run_yamllint
 from piip.validate.l2_schema import get_ontology_schema, run_json_schema
 from piip.validate.l3_semantic import run_semantic_checks
@@ -97,6 +98,13 @@ def cmd_validate(args: argparse.Namespace) -> int:
             + run_profile_checks(ont_set)
             + run_instance_checks(instance_sets, ont_set, assemble=args.assemble, information_need=args.information_need)
         )
+        if not errors:
+            translation = check_translation(instance_sets, ont_set, assemble=args.assemble)
+            errors = translation.errors
+            for warning in translation.warnings:
+                print(f"  warning: {warning}")
+            if translation.labels and not args.assemble:
+                print("  note: use --assemble to check the labels and dictionaries over all files of the project")
         for e in errors:
             print(f"  {e}")
         print(
@@ -201,7 +209,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_config(p_val)
     p_val.add_argument("entries", nargs="*", help="extra entry files or dirs (relative to cwd)")
     p_val.add_argument("--level", type=int, choices=[1, 2, 3], default=0)
-    p_val.add_argument("--assemble", action="store_true", help="L3: combine all input InstanceSets by UUID")
+    p_val.add_argument("--assemble", action="store_true", help="L3: all input InstanceSets are one delivery: combine them by UUID, check labels and dictionaries")
     p_val.add_argument("--information-need", metavar="ONTOLOGY", help="L3: check delivery requirements of this ontology")
     p_val.set_defaults(func=cmd_validate)
 

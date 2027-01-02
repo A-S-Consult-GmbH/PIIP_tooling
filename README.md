@@ -20,6 +20,9 @@ prefix of the file, an omitted `Type` as the declared type, a value by order as
 the one with names, UUIDs without case and Sets without order. Do not assemble
 unrelated examples.
 
+With `--assemble`, labels and dictionaries of the PIIP ontology Translation are checked over all files too. What is checked
+is explained in [Translation](https://github.com/A-S-Consult-GmbH/PIIP/blob/main/doc/translation.md#checking).
+
 Use `piip validate --information-need GeoSystems` to additionally check the
 selected ontology's MustHave (all), AnyOf (at least one) and OneOf (exactly one)
 component lists. The target is selected by component presence, including

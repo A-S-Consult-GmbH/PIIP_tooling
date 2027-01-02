@@ -348,6 +348,8 @@ def run_semantic_checks(ont_set: OntologySet) -> list[str]:
                     f"{tag}: LinkedOntology '{lo.name}' references URI "
                     f"'{lo.uri}' but actual URI is '{target.meta.uri}'"
                 )
+            if lo.uri.endswith("/0") and not ont.meta.uri.endswith("/0"):
+                errors.append(f"{tag}: LinkedOntology '{lo.name}' is a draft (Major 0); a stable ontology does not link a draft")
 
         # --- Prefix checks ---
         # Non-Core linked ontologies must declare a Prefix

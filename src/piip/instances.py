@@ -311,6 +311,33 @@ def _shown(item: Any, ont: Ontology, instance_set: InstanceSet) -> str:
     return f"'{written}'" if written else f"'{item.name}' of {ont.name}"
 
 
+def _unwrapped(type_ref: str) -> str:
+    return type_ref[len("Optional<"):-1] if type_ref.startswith("Optional<") else type_ref
+
+
+def member_types(path: str, ont_set: OntologySet) -> list[str] | str:
+    """The types of the Member a MemberPath leads to, without Optional<>, or the reason why there is none.
+
+    Subtypes can have a Member of the same name with different types, so there can be several.
+    """
+    where, *names = path.split(".")
+    members = next(([(m, ont) for m in c.members] for ont in ont_set.ontologies for c in ont.components if c.name == where), None)
+    if members is None:
+        return f"there is no Component '{where}'"
+    types: list[tuple[str, Ontology]] = []
+    for name in names:
+        found = [(_unwrapped(member.type_ref), ont) for member, ont in members if member.name == name]
+        if not found and types and not members:
+            in_list = types[0][0].startswith(("List<", "Set<"))
+            return f"'{where}' is a {types[0][0]}" + (", a path cannot lead into it" if in_list else " and has no Members")
+        if not found:
+            return f"'{where}' has no Member '{name}'"
+        where, types = f"{where}.{name}", found
+        declared = [d for type_ref, scope in types if (d := _resolve(type_ref, scope, ont_set, "value"))]
+        members = [m for d in declared for v in [d, *_subtypes_with(d[0], set(), ont_set)] for m in _value_type_members(*v, ont_set)]
+    return [type_ref for type_ref, _ont in types] or "it names no Member"
+
+
 def _validate_value(
     value: Any,
     type_ref: str,
@@ -418,7 +445,11 @@ def _validate_value(
     if base_type is None:
         return [f"{path}: unknown type '{type_ref}'"]
     expected = _check_base_value(value, type_ref, base_type.mapped_type)
-    return [f"{path}: expected {expected}"] if expected else []
+    if expected:
+        return [f"{path}: expected {expected}"]
+    if _bare(type_ref) == "MemberPath" and isinstance(reason := member_types(value, ont_set), str):
+        return [f"{path}: '{value}': {reason}"]
+    return []
 
 
 def _check_base_value(value: Any, type_ref: str, mapped: str) -> str | None:
@@ -429,6 +460,10 @@ def _check_base_value(value: Any, type_ref: str, mapped: str) -> str | None:
     elif mapped.endswith("string") or type_ref in ("String", "VersionId", "Uri", "Json"):
         if not isinstance(value, str):
             return "string"
+    elif mapped.endswith("language"):
+        # YAML reads no (Norwegian) as false
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*", value):
+            return "language tag such as de or en-GB, in quotes if YAML reads it as another value (\"no\")"
     elif mapped.endswith("boolean") or type_ref == "Boolean":
         if not isinstance(value, bool):
             return "boolean"

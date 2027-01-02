@@ -125,3 +125,24 @@ def test_data_link_unknown_to_the_catalog_is_a_semantic_error(tmp_path: Path) ->
     instance_sets = load_instance_sets(entries)
     ont_set = OntologySet.load_from_entries(entries, Catalog({}, tmp_path), instance_sets)
     assert run_instance_checks(instance_sets, ont_set) == ["Data.yaml: LinkedOntology 'Other' not found"]
+
+
+@pytest.mark.parametrize("major, errors", [("0", 0), ("1", 1)])
+def test_stable_ontology_does_not_link_a_draft(tmp_path: Path, major: str, errors: int) -> None:
+    write_ontology(tmp_path / "Core.yaml", CORE_YAML)
+    write_ontology(tmp_path / "Draft.yaml", DEMO_YAML.replace("Demo", "Draft").replace("Draft/1", "Draft/0"))
+    link = "        - Draft:\n            Uri: https://example.org/piip-example/Draft/0\n            Prefix: dr\n"
+    write_ontology(tmp_path / "User.yaml", f"""
+- Ontology:
+    Name: User
+    Meta:
+        Uri: https://example.org/User/{major}
+        Organization: Fixture Org
+        OrganizationUri: https://example.org/org
+        Version: {major}.1.0
+    LinkedOntologies:
+        - Core:
+            Uri: https://w3id.org/piip/Core/1
+{link}""")
+    found = [e for e in run_semantic_checks(OntologySet.load_from_entries([tmp_path])) if "draft" in e]
+    assert len(found) == errors

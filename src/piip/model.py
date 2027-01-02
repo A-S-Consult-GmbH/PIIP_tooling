@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
 from piip.catalog import Catalog, Locator, UnresolvedUriError
+
+if TYPE_CHECKING:
+    from piip.instances import InstanceSet
 
 _SHORTHAND_RE = re.compile(r"^(?P<type>\S+)\s+(?P<name>\S+)$")
 _SKIP_MARKERS = (".glossary.", ".translation.")
@@ -458,7 +462,13 @@ class OntologySet:
         cls,
         entries: list[Path],
         catalog: Catalog | None = None,
+        instance_sets: Iterable[InstanceSet] = (),
     ) -> OntologySet:
+        """Load the ontologies in the entries and, through the catalog, all they link to.
+
+        Ontologies that only the given InstanceSets link are loaded too. If the catalog does not know such a
+        URI, the semantic check of the InstanceSet reports it.
+        """
         loaded: dict[str, Ontology] = {}
         for entry in entries:
             for path in collect_ontology_files(entry):
@@ -469,15 +479,26 @@ class OntologySet:
             pending = True
             while pending:
                 pending = False
-                for ont in list(loaded.values()):
-                    for lo in ont.linked_ontologies:
+                for source in [*loaded.values(), *instance_sets]:
+                    for lo in source.linked_ontologies:
                         if not lo.uri or lo.uri in loaded:
                             continue
-                        locator = catalog.resolve(lo.uri)
-                        dep = _ontology_from_locator(catalog, locator)
+                        try:
+                            locator = catalog.resolve(lo.uri)
+                        except UnresolvedUriError:
+                            if isinstance(source, Ontology):
+                                raise
+                            continue
+                        try:
+                            dep = _ontology_from_locator(catalog, locator)
+                        except OSError as exc:  # file or address not found, no connection
+                            raise LoadError(
+                                f"{source.filename}: LinkedOntology '{lo.name}' URI "
+                                f"'{lo.uri}' cannot be read from {locator.path or locator.url}: {exc}"
+                            ) from exc
                         if dep.meta.uri != lo.uri:
                             raise LoadError(
-                                f"{ont.filename}: LinkedOntology '{lo.name}' URI "
+                                f"{source.filename}: LinkedOntology '{lo.name}' URI "
                                 f"'{lo.uri}' resolved to '{dep.meta.uri}'"
                             )
                         _add_ontology(loaded, dep)

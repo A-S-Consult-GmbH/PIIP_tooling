@@ -80,7 +80,7 @@ piip config resolve https://w3id.org/piip/Core/1
 piip lock
 ```
 
-`LinkedOntologies` is the composition graph. `piip_config.yaml` names entries, URI locators, and output paths. The package ships a default catalog that maps `https://w3id.org/piip/` to GitHub raw YAML. The w3id IRI itself may stay a human HTML page.
+`LinkedOntologies` is the composition graph. `piip validate` and `piip lock` also load an ontology that only an InstanceSet links. `piip_config.yaml` names entries, URI locators, and output paths. The package ships a default catalog that maps `https://w3id.org/piip/` to GitHub raw YAML. The w3id IRI itself may stay a human HTML page.
 
 ## Layout of a consumer project
 
@@ -96,4 +96,11 @@ outputs:
       out: gen/code/cpp-std
 ```
 
-Locator overrides belong in the same `piip_config.yaml` under `catalog`. Omit `catalog` to use the packaged w3id default.
+Locator overrides belong in the same `piip_config.yaml` under `catalog`. Omit `catalog` to use the packaged w3id default. An override can lead an address to a local file (`path`) or to one commit on GitHub (`locate`):
+
+```yaml
+catalog:
+  maps:
+    - uri: https://w3id.org/piip/Translation/0
+      path: ../PIIP/spec/Translation.yaml
+```

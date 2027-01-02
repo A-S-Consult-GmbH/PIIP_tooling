@@ -17,7 +17,7 @@ from piip.config import (
 )
 from piip.docs.generate import write_docs
 from piip.lock import build_lock_documents, write_lock
-from piip.instances import collect_instance_files, load_instance_sets, run_instance_checks
+from piip.instances import InstanceSet, collect_instance_files, load_instance_sets, run_instance_checks
 from piip.model import (
     DuplicateNameError,
     DuplicateUriError,
@@ -50,17 +50,19 @@ def _entries(cfg: PiipConfig, extra: list[str] | None, cwd: Path) -> list[Path]:
     return paths
 
 
-def _load_set(cfg: PiipConfig, extra: list[str] | None, cwd: Path) -> tuple[OntologySet, Catalog]:
+def _load_set(
+    cfg: PiipConfig, extra: list[str] | None, cwd: Path, instance_sets: list[InstanceSet] | None = None
+) -> tuple[OntologySet, Catalog]:
     catalog = _catalog(cfg)
-    ont_set = OntologySet.load_from_entries(_entries(cfg, extra, cwd), catalog)
+    ont_set = OntologySet.load_from_entries(_entries(cfg, extra, cwd), catalog, instance_sets or [])
     return ont_set, catalog
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
     cfg = _config_from_args(args)
-    ont_set, _catalog_obj = _load_set(cfg, getattr(args, "entries", None), Path.cwd())
     entries = _entries(cfg, getattr(args, "entries", None), Path.cwd())
     instance_sets = load_instance_sets(entries)
+    ont_set, _catalog_obj = _load_set(cfg, getattr(args, "entries", None), Path.cwd(), instance_sets)
     instance_files = [path for entry in entries for path in collect_instance_files(entry)]
     files = ont_set.source_files() + instance_files
     if not files:
@@ -182,7 +184,7 @@ def cmd_config_resolve(args: argparse.Namespace) -> int:
 
 def cmd_lock(args: argparse.Namespace) -> int:
     cfg = _config_from_args(args)
-    ont_set, catalog = _load_set(cfg, None, Path.cwd())
+    ont_set, catalog = _load_set(cfg, None, Path.cwd(), load_instance_sets(_entries(cfg, None, Path.cwd())))
     path = write_lock(cfg.directory, build_lock_documents(ont_set, catalog))
     print(f"wrote {path}")
     return 0
